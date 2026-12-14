@@ -1,0 +1,18 @@
+{
+  "name": "QuantScout Decision Studio",
+  "short_name": "QuantScout",
+  "description": "Offline-first educational portfolio risk, efficient frontier, and Monte Carlo decision studio.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0c111b",
+  "theme_color": "#101623",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "name": "quantscout",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Offline-first educational portfolio risk, efficient frontier, and Monte Carlo decision studio",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "education",
+    "portfolio-theory",
+    "monte-carlo",
+    "offline-first",
+    "zero-dependency"
+  ],
+  "license": "UNLICENSED",
+  "dependencies": {},
+  "devDependencies": {}
+}

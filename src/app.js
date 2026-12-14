@@ -1,0 +1,945 @@
+import {
+  ASSET_CLASSES,
+  EDUCATIONAL_DISCLAIMER,
+  HISTORICAL_YEARS,
+  LOW_INDEX_FEE_RATE,
+  HIGH_ACTIVE_FEE_RATE,
+  analyzeDecisionProfile,
+  buildCovarianceMatrix,
+  compareFeeDrag,
+  efficientFrontier,
+  historicalPortfolioReturns,
+  historicalValueAtRisk,
+  maxDrawdown,
+  normalizeWeights,
+  parametricSortinoRatio,
+  parametricValueAtRisk,
+  portfolioExpectedReturn,
+  portfolioVolatility,
+  sharpeRatio,
+  simulateMonteCarlo,
+} from './quant.js';
+
+const MONTE_CARLO_SEED = 20270110;
+const MONTE_CARLO_PATHS = 1000;
+
+const DEFAULT_ALLOCATION = {
+  usEquities: 32,
+  internationalEquities: 16,
+  treasuryBonds: 24,
+  treasuryBills: 10,
+  gold: 8,
+  realEstateReits: 10,
+};
+
+const PRESETS = [
+  {
+    id: 'first-paycheck',
+    name: 'First Paycheck Builder',
+    description: 'Long horizon, growth-heavy, low-fee starter scenario',
+    allocation: {
+      usEquities: 38,
+      internationalEquities: 17,
+      treasuryBonds: 18,
+      treasuryBills: 12,
+      gold: 5,
+      realEstateReits: 10,
+    },
+    inputs: {
+      initialWealth: 2500,
+      monthlyContribution: 250,
+      goalAmount: 250000,
+      horizonYears: 30,
+      inflationRate: 2.5,
+      feeRate: 0.0003,
+      monthlyExpenses: 1800,
+      cashSavings: 3600,
+      riskTolerance: 8,
+    },
+  },
+  {
+    id: 'college-goal',
+    name: 'College Goal Saver',
+    description: 'Shorter deadline with a larger cash and bond buffer',
+    allocation: {
+      usEquities: 20,
+      internationalEquities: 8,
+      treasuryBonds: 32,
+      treasuryBills: 30,
+      gold: 4,
+      realEstateReits: 6,
+    },
+    inputs: {
+      initialWealth: 8000,
+      monthlyContribution: 150,
+      goalAmount: 24000,
+      horizonYears: 6,
+      inflationRate: 2.5,
+      feeRate: 0.0003,
+      monthlyExpenses: 1200,
+      cashSavings: 5000,
+      riskTolerance: 3,
+    },
+  },
+  {
+    id: 'balanced-builder',
+    name: 'Balanced Builder',
+    description: 'Diversified middle path for learning tradeoffs',
+    allocation: DEFAULT_ALLOCATION,
+    inputs: {
+      initialWealth: 10000,
+      monthlyContribution: 250,
+      goalAmount: 150000,
+      horizonYears: 20,
+      inflationRate: 2.5,
+      feeRate: 0.0003,
+      monthlyExpenses: 2200,
+      cashSavings: 6000,
+      riskTolerance: 5,
+    },
+  },
+  {
+    id: 'cautious-starter',
+    name: 'Cautious Starter',
+    description: 'Capital-preservation tilt with a visible opportunity cost',
+    allocation: {
+      usEquities: 15,
+      internationalEquities: 6,
+      treasuryBonds: 35,
+      treasuryBills: 35,
+      gold: 5,
+      realEstateReits: 4,
+    },
+    inputs: {
+      initialWealth: 5000,
+      monthlyContribution: 125,
+      goalAmount: 45000,
+      horizonYears: 10,
+      inflationRate: 2.5,
+      feeRate: 0.0003,
+      monthlyExpenses: 1600,
+      cashSavings: 9000,
+      riskTolerance: 2,
+    },
+  },
+];
+
+const state = {
+  allocation: { ...DEFAULT_ALLOCATION },
+  selectedPreset: 'balanced-builder',
+  renderTimer: null,
+  latestReport: null,
+};
+
+const elements = {
+  themeToggle: document.querySelector('#themeToggle'),
+  themeToggleLabel: document.querySelector('#themeToggleLabel'),
+  calculationStatus: document.querySelector('#calculationStatus'),
+  presetButtons: document.querySelector('#presetButtons'),
+  allocationSliders: document.querySelector('#allocationSliders'),
+  allocationTotal: document.querySelector('#allocationTotal'),
+  riskTolerance: document.querySelector('#riskTolerance'),
+  riskToleranceOutput: document.querySelector('#riskToleranceOutput'),
+  frontierChart: document.querySelector('#frontierChart'),
+  monteCarloChart: document.querySelector('#monteCarloChart'),
+  monteCarloSummary: document.querySelector('#monteCarloSummary'),
+  feeComparison: document.querySelector('#feeComparison'),
+  assistantSummary: document.querySelector('#assistantSummary'),
+  insightList: document.querySelector('#insightList'),
+  exportJson: document.querySelector('#exportJson'),
+  exportMarkdown: document.querySelector('#exportMarkdown'),
+};
+
+const scenarioInputIds = [
+  'initialWealth',
+  'monthlyContribution',
+  'goalAmount',
+  'horizonYears',
+  'inflationRate',
+  'feeRate',
+  'monthlyExpenses',
+  'cashSavings',
+  'riskTolerance',
+];
+
+const covariance = buildCovarianceMatrix();
+const frontier = efficientFrontier({ points: 64 });
+const allocationControls = new Map();
+
+const currencyFormatter = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  maximumFractionDigits: 0,
+});
+
+const preciseCurrencyFormatter = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  maximumFractionDigits: 2,
+});
+
+const compactCurrencyFormatter = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  notation: 'compact',
+  maximumFractionDigits: 1,
+});
+
+function formatCurrency(value) {
+  return currencyFormatter.format(value);
+}
+
+function formatPreciseCurrency(value) {
+  return preciseCurrencyFormatter.format(value);
+}
+
+function formatPercent(value, digits = 1) {
+  if (!Number.isFinite(value)) return '—';
+  return `${(value * 100).toFixed(digits)}%`;
+}
+
+function formatRatio(value) {
+  if (!Number.isFinite(value)) return '—';
+  return value.toFixed(2);
+}
+
+function clampNumber(value, minimum, maximum) {
+  return Math.min(maximum, Math.max(minimum, value));
+}
+
+function readNumberInput(id, fallback, minimum = 0, maximum = Infinity) {
+  const element = document.querySelector(`#${id}`);
+  const value = Number(element.value);
+  if (!Number.isFinite(value)) return fallback;
+  return clampNumber(value, minimum, maximum);
+}
+
+function readInputs() {
+  return {
+    initialWealth: readNumberInput('initialWealth', 10000, 0, 1e12),
+    monthlyContribution: readNumberInput('monthlyContribution', 250, 0, 1e8),
+    goalAmount: readNumberInput('goalAmount', 0, 0, 1e12),
+    horizonYears: Math.round(readNumberInput('horizonYears', 20, 5, 30)),
+    inflationRate: readNumberInput('inflationRate', 2.5, 0, 12) / 100,
+    feeRate: readNumberInput('feeRate', LOW_INDEX_FEE_RATE, 0, 0.1),
+    monthlyExpenses: readNumberInput('monthlyExpenses', 0, 0, 1e8),
+    cashSavings: readNumberInput('cashSavings', 0, 0, 1e12),
+    riskTolerance: Math.round(readNumberInput('riskTolerance', 5, 1, 10)),
+  };
+}
+
+function sanitizeVisibleInputs() {
+  const inputs = readInputs();
+  const assignments = {
+    initialWealth: Math.round(inputs.initialWealth),
+    monthlyContribution: Math.round(inputs.monthlyContribution),
+    goalAmount: Math.round(inputs.goalAmount),
+    horizonYears: inputs.horizonYears,
+    inflationRate: Number((inputs.inflationRate * 100).toFixed(1)),
+    monthlyExpenses: Math.round(inputs.monthlyExpenses),
+    cashSavings: Math.round(inputs.cashSavings),
+    riskTolerance: inputs.riskTolerance,
+  };
+  Object.entries(assignments).forEach(([id, value]) => {
+    const input = document.querySelector(`#${id}`);
+    if (input && document.activeElement !== input) {
+      input.value = value;
+    }
+  });
+}
+
+function weightArray() {
+  return ASSET_CLASSES.map((asset) => state.allocation[asset.id] / 100);
+}
+
+function allocationObjectAsPercentages() {
+  return Object.fromEntries(
+    ASSET_CLASSES.map((asset) => [asset.id, Number(state.allocation[asset.id].toFixed(4))]),
+  );
+}
+
+function rebalanceAllocation(changedAssetId, rawValue) {
+  const ids = ASSET_CLASSES.map((asset) => asset.id);
+  const changedValue = clampNumber(Number(rawValue) || 0, 0, 100);
+  const otherIds = ids.filter((id) => id !== changedAssetId);
+  const otherTotal = otherIds.reduce((sum, id) => sum + state.allocation[id], 0);
+  const remaining = 100 - changedValue;
+  const next = { ...state.allocation, [changedAssetId]: changedValue };
+
+  if (otherTotal <= 1e-12) {
+    const evenShare = remaining / otherIds.length;
+    otherIds.forEach((id) => {
+      next[id] = evenShare;
+    });
+  } else {
+    const scale = remaining / otherTotal;
+    otherIds.forEach((id) => {
+      next[id] = state.allocation[id] * scale;
+    });
+  }
+
+  const total = ids.reduce((sum, id) => sum + next[id], 0);
+  const correction = 100 - total;
+  const correctionTarget = otherIds
+    .map((id) => ({ id, value: next[id] }))
+    .sort((left, right) => right.value - left.value)[0]?.id ?? changedAssetId;
+  next[correctionTarget] = Math.max(0, next[correctionTarget] + correction);
+
+  state.allocation = next;
+  state.selectedPreset = null;
+  scheduleRender();
+}
+
+function buildPresetButtons() {
+  const fragment = document.createDocumentFragment();
+  PRESETS.forEach((preset) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'preset-button';
+    button.dataset.presetId = preset.id;
+    button.setAttribute('aria-pressed', String(preset.id === state.selectedPreset));
+    button.innerHTML = `<strong></strong><small></small>`;
+    button.querySelector('strong').textContent = preset.name;
+    button.querySelector('small').textContent = preset.description;
+    button.addEventListener('click', () => applyPreset(preset.id));
+    fragment.append(button);
+  });
+  elements.presetButtons.append(fragment);
+}
+
+function updatePresetPressedStates() {
+  elements.presetButtons.querySelectorAll('.preset-button').forEach((button) => {
+    button.setAttribute('aria-pressed', String(button.dataset.presetId === state.selectedPreset));
+  });
+}
+
+function applyPreset(presetId) {
+  const preset = PRESETS.find((candidate) => candidate.id === presetId);
+  if (!preset) return;
+  state.allocation = { ...preset.allocation };
+  state.selectedPreset = preset.id;
+
+  Object.entries(preset.inputs).forEach(([id, value]) => {
+    const input = document.querySelector(`#${id}`);
+    if (input) input.value = value;
+  });
+  updatePresetPressedStates();
+  scheduleRender(true);
+}
+
+function buildAllocationControls() {
+  const fragment = document.createDocumentFragment();
+  ASSET_CLASSES.forEach((asset) => {
+    const row = document.createElement('div');
+    row.className = 'asset-row';
+    row.style.setProperty('--asset-color', asset.color);
+
+    const label = document.createElement('div');
+    label.className = 'asset-label';
+    label.innerHTML = `<span class="asset-color" aria-hidden="true"></span><span></span>`;
+    label.querySelector('span:last-child').textContent = asset.name;
+
+    const sliderWrap = document.createElement('div');
+    sliderWrap.className = 'asset-slider-wrap';
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    slider.min = '0';
+    slider.max = '100';
+    slider.step = '0.1';
+    slider.value = String(state.allocation[asset.id]);
+    slider.setAttribute('aria-label', `${asset.name} allocation percentage`);
+    const meta = document.createElement('div');
+    meta.className = 'asset-slider-meta';
+    const expected = document.createElement('span');
+    expected.textContent = `μ ${formatPercent(asset.expectedReturn, 1)}`;
+    const volatility = document.createElement('span');
+    volatility.textContent = `σ ${formatPercent(asset.volatility, 1)}`;
+    meta.append(expected, volatility);
+    sliderWrap.append(slider, meta);
+
+    const output = document.createElement('output');
+    output.className = 'asset-value';
+    output.setAttribute('aria-live', 'off');
+
+    slider.addEventListener('input', (event) => {
+      rebalanceAllocation(asset.id, Number(event.target.value));
+    });
+
+    row.append(label, sliderWrap, output);
+    fragment.append(row);
+    allocationControls.set(asset.id, { slider, output });
+  });
+  elements.allocationSliders.append(fragment);
+}
+
+function updateAllocationControls() {
+  let total = 0;
+  ASSET_CLASSES.forEach((asset) => {
+    const value = state.allocation[asset.id];
+    total += value;
+    const controls = allocationControls.get(asset.id);
+    controls.slider.value = String(clampNumber(value, 0, 100));
+    controls.output.value = `${value.toFixed(1)}%`;
+    controls.output.textContent = `${value.toFixed(1)}%`;
+  });
+  elements.allocationTotal.textContent = `${total.toFixed(1)}%`;
+}
+
+function riskToleranceLabel(score) {
+  if (score <= 2) return 'capital preservation';
+  if (score <= 4) return 'cautious';
+  if (score <= 6) return 'balanced';
+  if (score <= 8) return 'growth-oriented';
+  return 'aggressive growth';
+}
+
+function computeScenario() {
+  const inputs = readInputs();
+  const weights = normalizeWeights(weightArray());
+  const expectedReturn = portfolioExpectedReturn(weights);
+  const volatility = portfolioVolatility(weights, covariance);
+  const sharpe = sharpeRatio(expectedReturn, volatility);
+  const sortino = parametricSortinoRatio(expectedReturn, volatility);
+  const historicalReturns = historicalPortfolioReturns(weights);
+  const valueAtRisk = {
+    parametric95: parametricValueAtRisk(expectedReturn, volatility, 0.95),
+    parametric99: parametricValueAtRisk(expectedReturn, volatility, 0.99),
+    historical95: historicalValueAtRisk(historicalReturns, 0.95),
+    historical99: historicalValueAtRisk(historicalReturns, 0.99),
+  };
+  const monteCarlo = simulateMonteCarlo({
+    weights,
+    initialWealth: inputs.initialWealth,
+    monthlyContribution: inputs.monthlyContribution,
+    years: inputs.horizonYears,
+    inflationRate: inputs.inflationRate,
+    paths: MONTE_CARLO_PATHS,
+    seed: MONTE_CARLO_SEED,
+    goalAmount: inputs.goalAmount,
+    annualFeeRate: inputs.feeRate,
+    inflateContributions: true,
+  });
+  let historicalWealth = 1;
+  const historicalWealthSeries = [historicalWealth];
+  for (const annualReturn of historicalReturns) {
+    historicalWealth *= 1 + annualReturn;
+    historicalWealthSeries.push(historicalWealth);
+  }
+  const historicalMaxDrawdown = maxDrawdown(historicalWealthSeries).maxDrawdown;
+  const feeComparison = compareFeeDrag({
+    initialWealth: inputs.initialWealth,
+    monthlyContribution: inputs.monthlyContribution,
+    annualReturn: expectedReturn,
+    years: inputs.horizonYears,
+    lowFeeRate: LOW_INDEX_FEE_RATE,
+    highFeeRate: HIGH_ACTIVE_FEE_RATE,
+  });
+  const decision = analyzeDecisionProfile({
+    allocation: weights,
+    horizonYears: inputs.horizonYears,
+    riskTolerance: inputs.riskTolerance,
+    monthlyExpenses: inputs.monthlyExpenses,
+    cashSavings: inputs.cashSavings,
+    annualFeeRate: inputs.feeRate,
+    initialWealth: inputs.initialWealth,
+    monthlyContribution: inputs.monthlyContribution,
+  });
+
+  return {
+    inputs,
+    weights,
+    expectedReturn,
+    volatility,
+    sharpe,
+    sortino,
+    historicalReturns,
+    historicalMaxDrawdown,
+    valueAtRisk,
+    monteCarlo,
+    feeComparison,
+    decision,
+  };
+}
+
+function renderMetrics(scenario) {
+  document.querySelector('#metricExpectedReturn').textContent = formatPercent(scenario.expectedReturn, 2);
+  document.querySelector('#metricVolatility').textContent = formatPercent(scenario.volatility, 2);
+  document.querySelector('#metricMaxDrawdown').textContent = formatPercent(scenario.historicalMaxDrawdown, 1);
+  document.querySelector('#metricSharpe').textContent = formatRatio(scenario.sharpe);
+  document.querySelector('#metricSortino').textContent = formatRatio(scenario.sortino);
+  document.querySelector('#metricVar95').textContent = formatPercent(scenario.valueAtRisk.parametric95, 1);
+  document.querySelector('#metricVar99').textContent = formatPercent(scenario.valueAtRisk.parametric99, 1);
+  document.querySelector('#metricHistVar95').textContent = formatPercent(scenario.valueAtRisk.historical95, 1);
+  document.querySelector('#metricHistVar99').textContent = formatPercent(scenario.valueAtRisk.historical99, 1);
+}
+
+function svgPointPath(points, xScale, yScale) {
+  return points
+    .map((point, index) => `${index === 0 ? 'M' : 'L'}${xScale(point.x).toFixed(2)},${yScale(point.y).toFixed(2)}`)
+    .join(' ');
+}
+
+function chartTicks(minimum, maximum, count) {
+  return Array.from({ length: count }, (_, index) => minimum + ((maximum - minimum) * index) / (count - 1));
+}
+
+function renderFrontierChart(scenario) {
+  const width = 760;
+  const height = 430;
+  const margin = { top: 28, right: 34, bottom: 58, left: 72 };
+  const innerWidth = width - margin.left - margin.right;
+  const innerHeight = height - margin.top - margin.bottom;
+  const frontierPoints = frontier.points.map((point) => ({
+    x: point.volatility,
+    y: point.expectedReturn,
+    source: point,
+  }));
+  const maxX = Math.max(...frontierPoints.map((point) => point.x), scenario.volatility) * 1.08;
+  const minY = Math.max(0, Math.min(...frontierPoints.map((point) => point.y), scenario.expectedReturn) - 0.006);
+  const maxY = Math.max(...frontierPoints.map((point) => point.y), scenario.expectedReturn) * 1.08;
+  const xScale = (value) => margin.left + (value / maxX) * innerWidth;
+  const yScale = (value) => margin.top + innerHeight - ((value - minY) / (maxY - minY)) * innerHeight;
+
+  const xTicks = chartTicks(0, maxX, 6);
+  const yTicks = chartTicks(minY, maxY, 6);
+  const linePath = svgPointPath(frontierPoints, xScale, yScale);
+  const currentX = xScale(scenario.volatility);
+  const currentY = yScale(scenario.expectedReturn);
+
+  elements.frontierChart.innerHTML = `
+    <svg viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="frontierSvgTitle frontierSvgDesc">
+      <title id="frontierSvgTitle">Long-only Markowitz efficient frontier</title>
+      <desc id="frontierSvgDesc">Annual volatility on the horizontal axis and expected annual return on the vertical axis. The current portfolio is highlighted.</desc>
+      ${yTicks.map((tick) => `
+        <line class="chart-grid-line" x1="${margin.left}" x2="${width - margin.right}" y1="${yScale(tick)}" y2="${yScale(tick)}"></line>
+        <text class="chart-tick-label" x="${margin.left - 10}" y="${yScale(tick) + 4}" text-anchor="end">${formatPercent(tick, 1)}</text>
+      `).join('')}
+      ${xTicks.map((tick) => `
+        <line class="chart-grid-line" x1="${xScale(tick)}" x2="${xScale(tick)}" y1="${margin.top}" y2="${height - margin.bottom}"></line>
+        <text class="chart-tick-label" x="${xScale(tick)}" y="${height - margin.bottom + 24}" text-anchor="middle">${formatPercent(tick, 0)}</text>
+      `).join('')}
+      <line class="chart-axis" x1="${margin.left}" x2="${width - margin.right}" y1="${height - margin.bottom}" y2="${height - margin.bottom}"></line>
+      <line class="chart-axis" x1="${margin.left}" x2="${margin.left}" y1="${margin.top}" y2="${height - margin.bottom}"></line>
+      <text class="chart-axis-label" x="${margin.left + innerWidth / 2}" y="${height - 14}" text-anchor="middle">Annualized volatility</text>
+      <text class="chart-axis-label" transform="rotate(-90 18 ${margin.top + innerHeight / 2})" x="18" y="${margin.top + innerHeight / 2}" text-anchor="middle">Expected return</text>
+      <path class="frontier-line" d="${linePath}"></path>
+      ${frontierPoints.filter((_, index) => index % 3 === 0).map((point) => `
+        <circle class="frontier-point" cx="${xScale(point.x)}" cy="${yScale(point.y)}" r="3.4">
+          <title>σ ${formatPercent(point.x, 2)}, μ ${formatPercent(point.y, 2)}</title>
+        </circle>
+      `).join('')}
+      <circle class="current-marker" cx="${currentX}" cy="${currentY}" r="8"></circle>
+      <circle cx="${currentX}" cy="${currentY}" r="14" fill="none" stroke="var(--warning)" stroke-width="1.8" opacity="0.55"></circle>
+      <text class="chart-legend-label" x="${Math.min(currentX + 14, width - 122)}" y="${Math.max(currentY - 12, 20)}">current portfolio</text>
+    </svg>
+  `;
+}
+
+function renderMonteCarloChart(scenario) {
+  const width = 760;
+  const height = 430;
+  const margin = { top: 28, right: 38, bottom: 58, left: 82 };
+  const innerWidth = width - margin.left - margin.right;
+  const innerHeight = height - margin.top - margin.bottom;
+  const series = scenario.monteCarlo.percentilesByYear;
+  const years = scenario.inputs.horizonYears;
+  const goal = scenario.inputs.goalAmount;
+  const maxY = Math.max(
+    1,
+    Math.max(...series.map((point) => point.p90), goal, scenario.inputs.initialWealth) * 1.08,
+  );
+  const xScale = (year) => margin.left + (year / years) * innerWidth;
+  const yScale = (value) => margin.top + innerHeight - (value / maxY) * innerHeight;
+
+  const xTicks = chartTicks(0, years, Math.min(7, years + 1));
+  const yTicks = chartTicks(0, maxY, 6);
+  const p10Points = series.map((point) => ({ x: point.year, y: point.p10 }));
+  const p50Points = series.map((point) => ({ x: point.year, y: point.p50 }));
+  const p90Points = series.map((point) => ({ x: point.year, y: point.p90 }));
+  const bandPath = `${svgPointPath(p10Points, xScale, yScale)} ${[...p90Points]
+    .reverse()
+    .map((point) => `L${xScale(point.x).toFixed(2)},${yScale(point.y).toFixed(2)}`)
+    .join(' ')} Z`;
+  const final = scenario.monteCarlo.final;
+  const goalText = final.goalProbability === null
+    ? 'No goal set'
+    : `${(final.goalProbability * 100).toFixed(0)}% goal probability`;
+
+  elements.monteCarloChart.innerHTML = `
+    <svg viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="monteCarloSvgTitle monteCarloSvgDesc">
+      <title id="monteCarloSvgTitle">Monte Carlo inflation-adjusted wealth fan</title>
+      <desc id="monteCarloSvgDesc">The shaded region is the tenth to ninetieth percentile band. The center line is the median outcome.</desc>
+      ${yTicks.map((tick) => `
+        <line class="chart-grid-line" x1="${margin.left}" x2="${width - margin.right}" y1="${yScale(tick)}" y2="${yScale(tick)}"></line>
+        <text class="chart-tick-label" x="${margin.left - 10}" y="${yScale(tick) + 4}" text-anchor="end">${compactCurrencyFormatter.format(tick)}</text>
+      `).join('')}
+      ${xTicks.map((tick) => `
+        <line class="chart-grid-line" x1="${xScale(tick)}" x2="${xScale(tick)}" y1="${margin.top}" y2="${height - margin.bottom}"></line>
+        <text class="chart-tick-label" x="${xScale(tick)}" y="${height - margin.bottom + 24}" text-anchor="middle">${Math.round(tick)}y</text>
+      `).join('')}
+      <line class="chart-axis" x1="${margin.left}" x2="${width - margin.right}" y1="${height - margin.bottom}" y2="${height - margin.bottom}"></line>
+      <line class="chart-axis" x1="${margin.left}" x2="${margin.left}" y1="${margin.top}" y2="${height - margin.bottom}"></line>
+      <text class="chart-axis-label" x="${margin.left + innerWidth / 2}" y="${height - 14}" text-anchor="middle">Years</text>
+      <text class="chart-axis-label" transform="rotate(-90 18 ${margin.top + innerHeight / 2})" x="18" y="${margin.top + innerHeight / 2}" text-anchor="middle">Real wealth</text>
+      <path class="fan-band" d="${bandPath}"></path>
+      <path class="fan-outer" d="${svgPointPath(p10Points, xScale, yScale)}"></path>
+      <path class="fan-outer" d="${svgPointPath(p90Points, xScale, yScale)}"></path>
+      <path class="fan-median" d="${svgPointPath(p50Points, xScale, yScale)}"></path>
+      ${goal > 0 ? `
+        <line class="goal-line" x1="${margin.left}" x2="${width - margin.right}" y1="${yScale(goal)}" y2="${yScale(goal)}"></line>
+        <text class="goal-label" x="${width - margin.right - 8}" y="${Math.max(yScale(goal) - 8, 16)}" text-anchor="end">goal ${compactCurrencyFormatter.format(goal)}</text>
+      ` : ''}
+      <text class="chart-legend-label" x="${margin.left + 8}" y="${margin.top + 12}" text-anchor="start">P90</text>
+      <text class="chart-legend-label" x="${margin.left + 8}" y="${margin.top + 30}" text-anchor="start">P50</text>
+      <text class="chart-legend-label" x="${margin.left + 8}" y="${margin.top + 48}" text-anchor="start">P10</text>
+    </svg>
+  `;
+
+  elements.monteCarloSummary.textContent =
+    `After ${years} years in today's dollars: P10 ${formatCurrency(final.p10)}, median ${formatCurrency(final.p50)}, P90 ${formatCurrency(final.p90)} · ${goalText} across ${MONTE_CARLO_PATHS.toLocaleString()} seeded paths.`;
+}
+
+function renderFeeComparison(scenario) {
+  const comparison = scenario.feeComparison;
+  const feeScale = Math.max(comparison.lowFeeFutureValue, comparison.highFeeFutureValue, 1);
+  const lowWidth = Math.max(0, (comparison.lowFeeFutureValue / feeScale) * 100);
+  const highWidth = Math.max(0, (comparison.highFeeFutureValue / feeScale) * 100);
+  elements.feeComparison.innerHTML = `
+    <div class="fee-total-grid">
+      <div class="fee-total">
+        <span>Low-fee outcome</span>
+        <strong>${formatCurrency(comparison.lowFeeFutureValue)}</strong>
+        <small>${formatPercent(comparison.lowFeeRate, 2)} annual fee</small>
+      </div>
+      <div class="fee-total">
+        <span>High-fee outcome</span>
+        <strong>${formatCurrency(comparison.highFeeFutureValue)}</strong>
+        <small>${formatPercent(comparison.highFeeRate, 2)} annual fee</small>
+      </div>
+      <div class="fee-total">
+        <span>Compounded drag</span>
+        <strong>${formatCurrency(comparison.feeDrag)}</strong>
+        <small>${formatPercent(comparison.percentOfLowFeeOutcomeConsumed, 1)} of low-fee outcome</small>
+      </div>
+    </div>
+    <div class="fee-bar-row">
+      <div class="fee-bar-label"><span>0.03% index fund</span><span>${formatCurrency(comparison.lowFeeFutureValue)}</span></div>
+      <div class="fee-bar-track" aria-hidden="true"><div class="fee-bar-fill" style="width:${lowWidth}%"></div></div>
+    </div>
+    <div class="fee-bar-row">
+      <div class="fee-bar-label"><span>1.20% high-fee fund</span><span>${formatCurrency(comparison.highFeeFutureValue)}</span></div>
+      <div class="fee-bar-track" aria-hidden="true"><div class="fee-bar-fill high-fee" style="width:${highWidth}%"></div></div>
+    </div>
+    <p class="fee-explanation">
+      Same contributions and gross return assumption; only the recurring fee changes. The gap compounds because money lost to fees is also absent from every future year of growth.
+    </p>
+  `;
+}
+
+function formatEvidenceValue(key, value) {
+  if (!Number.isFinite(value)) return String(value);
+  const percentKeys = new Set(['weight', 'threshold', 'equityShare', 'riskCap', 'annualFeeRate', 'lowFeeRate', 'highFeeRate']);
+  const currencyKeys = new Set(['monthlyExpenses', 'cashSavings', 'targetCash', 'shortfall']);
+  if (percentKeys.has(key)) return formatPercent(value, key === 'annualFeeRate' || key.endsWith('FeeRate') ? 2 : 1);
+  if (currencyKeys.has(key)) return formatCurrency(value);
+  if (key === 'horizonYears') return `${value}y`;
+  if (key === 'riskScore') return `${value.toFixed(1)}/10`;
+  if (Math.abs(value) < 1) return value.toFixed(3);
+  return value.toLocaleString('en-US', { maximumFractionDigits: 2 });
+}
+
+function renderDecisionAssistant(decision) {
+  elements.assistantSummary.textContent = decision.summary;
+  elements.insightList.innerHTML = '';
+  const fragment = document.createDocumentFragment();
+
+  decision.insights.forEach((insight) => {
+    const card = document.createElement('article');
+    card.className = 'insight-card';
+    card.dataset.severity = insight.severity;
+
+    const topLine = document.createElement('div');
+    topLine.className = 'insight-topline';
+    const title = document.createElement('h3');
+    title.textContent = insight.title;
+    const badge = document.createElement('span');
+    badge.className = `severity-badge ${insight.severity}`;
+    badge.textContent = insight.severity;
+    topLine.append(title, badge);
+
+    const explanation = document.createElement('p');
+    explanation.textContent = insight.explanation;
+    const action = document.createElement('p');
+    action.className = 'insight-action';
+    action.textContent = insight.action;
+
+    const evidence = document.createElement('div');
+    evidence.className = 'insight-evidence';
+    Object.entries(insight.evidence).slice(0, 6).forEach(([key, value]) => {
+      const chip = document.createElement('span');
+      chip.className = 'evidence-chip';
+      chip.textContent = `${key}: ${formatEvidenceValue(key, value)}`;
+      evidence.append(chip);
+    });
+
+    card.append(topLine, explanation, action, evidence);
+    fragment.append(card);
+  });
+
+  elements.insightList.append(fragment);
+}
+
+function roundMetric(value, digits = 6) {
+  return Number.isFinite(value) ? Number(value.toFixed(digits)) : null;
+}
+
+function buildReport(scenario) {
+  return {
+    schema: 'quantscout-report/v1',
+    generatedAt: new Date().toISOString(),
+    disclaimer: EDUCATIONAL_DISCLAIMER,
+    inputs: scenario.inputs,
+    allocationPercent: allocationObjectAsPercentages(),
+    assetAssumptions: ASSET_CLASSES.map((asset) => ({
+      id: asset.id,
+      name: asset.name,
+      expectedReturn: asset.expectedReturn,
+      volatility: asset.volatility,
+    })),
+    portfolioMetrics: {
+      expectedReturn: roundMetric(scenario.expectedReturn),
+      volatility: roundMetric(scenario.volatility),
+      sharpe: roundMetric(scenario.sharpe),
+      sortino: roundMetric(scenario.sortino),
+      historicalMaxDrawdown: roundMetric(scenario.historicalMaxDrawdown),
+      valueAtRisk: Object.fromEntries(
+        Object.entries(scenario.valueAtRisk).map(([key, value]) => [key, roundMetric(value)]),
+      ),
+    },
+    monteCarlo: {
+      seed: scenario.monteCarlo.seed,
+      pathCount: scenario.monteCarlo.pathCount,
+      currencyBasis: scenario.monteCarlo.currencyBasis,
+      percentilesByYear: scenario.monteCarlo.percentilesByYear.map((point) => ({
+        year: point.year,
+        p10: roundMetric(point.p10, 2),
+        p50: roundMetric(point.p50, 2),
+        p90: roundMetric(point.p90, 2),
+        mean: roundMetric(point.mean, 2),
+        goalProbability: point.goalProbability === null ? null : roundMetric(point.goalProbability, 4),
+      })),
+      final: {
+        p10: roundMetric(scenario.monteCarlo.final.p10, 2),
+        p50: roundMetric(scenario.monteCarlo.final.p50, 2),
+        p90: roundMetric(scenario.monteCarlo.final.p90, 2),
+        mean: roundMetric(scenario.monteCarlo.final.mean, 2),
+        standardDeviation: roundMetric(scenario.monteCarlo.final.standardDeviation, 2),
+        goalProbability: scenario.monteCarlo.final.goalProbability === null
+          ? null
+          : roundMetric(scenario.monteCarlo.final.goalProbability, 4),
+      },
+    },
+    feeComparison: Object.fromEntries(
+      Object.entries(scenario.feeComparison).map(([key, value]) => [
+        key,
+        Number.isFinite(value) ? roundMetric(value, 4) : value,
+      ]),
+    ),
+    decisionAssistant: scenario.decision,
+    methodology: {
+      frontier: 'long-only exact active-set KKT target-return sweep',
+      monteCarlo: 'seeded correlated monthly normal returns with inflation-deflated wealth',
+      historicalWindow: `${HISTORICAL_YEARS[0]}-${HISTORICAL_YEARS[HISTORICAL_YEARS.length - 1]} illustrative annual observations`,
+    },
+  };
+}
+
+function markdownReport(report) {
+  const allocationRows = ASSET_CLASSES.map((asset) => {
+    const percent = report.allocationPercent[asset.id];
+    return `| ${asset.name} | ${percent.toFixed(1)}% | ${formatPercent(asset.expectedReturn, 1)} | ${formatPercent(asset.volatility, 1)} |`;
+  }).join('\n');
+
+  const percentileRows = report.monteCarlo.percentilesByYear
+    .filter((point) => point.year === 0 || point.year === report.inputs.horizonYears || point.year % 5 === 0)
+    .map((point) => `| ${point.year} | ${formatCurrency(point.p10)} | ${formatCurrency(point.p50)} | ${formatCurrency(point.p90)} |`)
+    .join('\n');
+
+  const insights = report.decisionAssistant.insights
+    .map((insight) => `- **${insight.severity.toUpperCase()} — ${insight.title}**: ${insight.explanation} _Next step:_ ${insight.action}`)
+    .join('\n');
+
+  return `# QuantScout Decision Report
+
+Generated: ${report.generatedAt}
+
+> ${report.disclaimer}
+
+## Scenario
+
+- Starting wealth: **${formatCurrency(report.inputs.initialWealth)}**
+- Monthly contribution: **${formatCurrency(report.inputs.monthlyContribution)}**
+- Horizon: **${report.inputs.horizonYears} years**
+- Goal: **${formatCurrency(report.inputs.goalAmount)}** in today's dollars
+- Inflation assumption: **${formatPercent(report.inputs.inflationRate, 1)}**
+- Selected fund fee: **${formatPercent(report.inputs.feeRate, 2)}**
+- Risk tolerance: **${report.inputs.riskTolerance}/10**
+
+## Allocation
+
+| Asset class | Allocation | Model expected return | Model volatility |
+|---|---:|---:|---:|
+${allocationRows}
+
+## Risk diagnostics
+
+| Metric | Value |
+|---|---:|
+| Expected return | ${formatPercent(report.portfolioMetrics.expectedReturn, 2)} |
+| Volatility | ${formatPercent(report.portfolioMetrics.volatility, 2)} |
+| Sharpe ratio | ${formatRatio(report.portfolioMetrics.sharpe)} |
+| Sortino ratio | ${formatRatio(report.portfolioMetrics.sortino)} |
+| Historical max drawdown | ${formatPercent(report.portfolioMetrics.historicalMaxDrawdown, 1)} |
+| 95% parametric VaR | ${formatPercent(report.portfolioMetrics.valueAtRisk.parametric95, 1)} |
+| 99% parametric VaR | ${formatPercent(report.portfolioMetrics.valueAtRisk.parametric99, 1)} |
+| 95% historical VaR | ${formatPercent(report.portfolioMetrics.valueAtRisk.historical95, 1)} |
+| 99% historical VaR | ${formatPercent(report.portfolioMetrics.valueAtRisk.historical99, 1)} |
+
+## Monte Carlo outcome in today's dollars
+
+| Year | P10 | Median | P90 |
+|---:|---:|---:|---:|
+${percentileRows}
+
+Final goal probability: **${report.monteCarlo.final.goalProbability === null ? 'not applicable' : formatPercent(report.monteCarlo.final.goalProbability, 0)}**
+
+## Fee drag
+
+- 0.03% fee outcome: **${formatCurrency(report.feeComparison.lowFeeFutureValue)}**
+- 1.20% fee outcome: **${formatCurrency(report.feeComparison.highFeeFutureValue)}**
+- Compounded difference: **${formatCurrency(report.feeComparison.feeDrag)}**
+
+## Decision assistant findings
+
+${insights}
+
+## Methodology
+
+${report.methodology.frontier}; ${report.methodology.monteCarlo}; historical VaR uses ${report.methodology.historicalWindow}.
+`;
+}
+
+function downloadFile(filename, contents, mimeType) {
+  const blob = new Blob([contents], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function render() {
+  elements.calculationStatus.textContent = 'Calculating';
+  sanitizeVisibleInputs();
+  const scenario = computeScenario();
+  updateAllocationControls();
+  renderMetrics(scenario);
+  renderFrontierChart(scenario);
+  renderMonteCarloChart(scenario);
+  renderFeeComparison(scenario);
+  renderDecisionAssistant(scenario.decision);
+  elements.riskToleranceOutput.textContent = `${scenario.inputs.riskTolerance} / 10 · ${riskToleranceLabel(scenario.inputs.riskTolerance)}`;
+  state.latestReport = buildReport(scenario);
+  updatePresetPressedStates();
+  elements.calculationStatus.textContent = 'Updated';
+}
+
+function scheduleRender(immediate = false) {
+  window.clearTimeout(state.renderTimer);
+  elements.calculationStatus.textContent = 'Queued';
+  state.renderTimer = window.setTimeout(render, immediate ? 0 : 90);
+}
+
+function readStoredTheme() {
+  try {
+    return window.localStorage.getItem('quantscout-theme');
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredTheme(theme) {
+  try {
+    window.localStorage.setItem('quantscout-theme', theme);
+  } catch {
+    // Theme persistence is optional; the toggle remains functional.
+  }
+}
+
+function initializeTheme() {
+  const stored = readStoredTheme();
+  const preferred = window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  applyTheme(stored ?? preferred);
+}
+
+function applyTheme(theme) {
+  const normalized = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = normalized;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute(
+    'content',
+    normalized === 'light' ? '#f5f7fb' : '#101623',
+  );
+  elements.themeToggle.setAttribute('aria-pressed', String(normalized === 'dark'));
+  elements.themeToggleLabel.textContent = normalized === 'dark' ? 'Light mode' : 'Dark mode';
+  writeStoredTheme(normalized);
+}
+
+function initializeEvents() {
+  scenarioInputIds.forEach((id) => {
+    const input = document.querySelector(`#${id}`);
+    input.addEventListener('input', () => scheduleRender());
+    input.addEventListener('change', () => scheduleRender(true));
+  });
+
+  elements.themeToggle.addEventListener('click', () => {
+    applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+  });
+
+  elements.exportJson.addEventListener('click', () => {
+    if (!state.latestReport) return;
+    downloadFile(
+      'quantscout-decision-report.json',
+      `${JSON.stringify(state.latestReport, null, 2)}\n`,
+      'application/json',
+    );
+  });
+
+  elements.exportMarkdown.addEventListener('click', () => {
+    if (!state.latestReport) return;
+    downloadFile(
+      'quantscout-decision-report.md',
+      markdownReport(state.latestReport),
+      'text/markdown',
+    );
+  });
+}
+
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  if (!['http:', 'https:'].includes(window.location.protocol)) return;
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => {
+      // The app remains fully usable without a service worker.
+    });
+  });
+}
+
+buildPresetButtons();
+buildAllocationControls();
+initializeTheme();
+initializeEvents();
+registerServiceWorker();
+render();

@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="QuantScout is an offline-first educational portfolio risk, efficient frontier, and Monte Carlo decision studio.">
+    <meta name="theme-color" content="#101623">
+    <title>QuantScout — Portfolio Risk & Monte Carlo Decision Studio</title>
+    <link rel="icon" href="icon.svg" type="image/svg+xml">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="stylesheet" href="styles.css">
+    <script type="module" src="src/app.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+
+    <header class="site-header">
+      <nav class="nav-shell" aria-label="Primary navigation">
+        <a class="brand" href="#top" aria-label="QuantScout home">
+          <span class="brand-mark" aria-hidden="true">QS</span>
+          <span>
+            <strong>QuantScout</strong>
+            <small>Decision Studio</small>
+          </span>
+        </a>
+        <div class="nav-actions">
+          <a href="#methodology">Methodology</a>
+          <a href="#decision-assistant">Assistant</a>
+          <button class="theme-toggle" id="themeToggle" type="button" aria-pressed="true">
+            <span aria-hidden="true" class="theme-toggle-icon">◐</span>
+            <span id="themeToggleLabel">Light mode</span>
+          </button>
+        </div>
+      </nav>
+    </header>
+
+    <main id="main" tabindex="-1">
+      <section class="hero" id="top" aria-labelledby="heroTitle">
+        <div class="hero-copy">
+          <p class="eyebrow">Offline-first · zero dependencies · seeded simulation</p>
+          <h1 id="heroTitle">Portfolio risk, made inspectable.</h1>
+          <p class="hero-lede">
+            Explore Modern Portfolio Theory, fee drag, emergency-fund tradeoffs, and inflation-adjusted Monte Carlo outcomes in one transparent educational studio.
+          </p>
+          <div class="hero-actions" aria-label="Primary actions">
+            <a class="button button-primary" href="#studio">Open the studio</a>
+            <a class="button button-secondary" href="#methodology">Read the math</a>
+          </div>
+        </div>
+        <div class="hero-card" aria-label="Studio capabilities">
+          <div>
+            <span class="hero-stat">6</span>
+            <span class="hero-label">asset classes</span>
+          </div>
+          <div>
+            <span class="hero-stat">1,000</span>
+            <span class="hero-label">seeded paths</span>
+          </div>
+          <div>
+            <span class="hero-stat">0</span>
+            <span class="hero-label">network dependencies</span>
+          </div>
+        </div>
+      </section>
+
+      <div class="notice-banner" role="note">
+        <strong>Educational model only.</strong>
+        Asset parameters are illustrative historical-parameter assumptions, not live market data, predictions, recommendations, or financial advice.
+      </div>
+
+      <section class="studio-grid" id="studio" aria-label="Interactive portfolio studio">
+        <section class="panel controls-panel" aria-labelledby="inputsTitle">
+          <div class="panel-heading">
+            <div>
+              <p class="section-kicker">Step 1</p>
+              <h2 id="inputsTitle">Scenario inputs</h2>
+            </div>
+            <span class="status-pill" id="calculationStatus">Ready</span>
+          </div>
+
+          <div class="preset-group" aria-labelledby="presetTitle">
+            <h3 id="presetTitle">Student & starter presets</h3>
+            <div class="preset-buttons" id="presetButtons"></div>
+          </div>
+
+          <div class="input-grid">
+            <label class="field">
+              <span>Starting wealth</span>
+              <span class="input-prefix">
+                <span aria-hidden="true">$</span>
+                <input id="initialWealth" type="number" min="0" step="100" value="10000" inputmode="decimal">
+              </span>
+            </label>
+            <label class="field">
+              <span>Monthly contribution</span>
+              <span class="input-prefix">
+                <span aria-hidden="true">$</span>
+                <input id="monthlyContribution" type="number" min="0" step="25" value="250" inputmode="decimal">
+              </span>
+            </label>
+            <label class="field">
+              <span>Goal amount <small>today's dollars</small></span>
+              <span class="input-prefix">
+                <span aria-hidden="true">$</span>
+                <input id="goalAmount" type="number" min="0" step="1000" value="150000" inputmode="decimal">
+              </span>
+            </label>
+            <label class="field">
+              <span>Horizon <small>5–30 years</small></span>
+              <input id="horizonYears" type="number" min="5" max="30" step="1" value="20" inputmode="numeric">
+            </label>
+            <label class="field">
+              <span>Inflation assumption</span>
+              <span class="input-suffix">
+                <input id="inflationRate" type="number" min="0" max="12" step="0.1" value="2.5" inputmode="decimal">
+                <span aria-hidden="true">%</span>
+              </span>
+            </label>
+            <label class="field">
+              <span>Fund fee assumption</span>
+              <select id="feeRate">
+                <option value="0.0003" selected>0.03% index fund</option>
+                <option value="0.012">1.20% high-fee fund</option>
+                <option value="0.005">0.50% comparison fund</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Monthly essential expenses</span>
+              <span class="input-prefix">
+                <span aria-hidden="true">$</span>
+                <input id="monthlyExpenses" type="number" min="0" step="50" value="2200" inputmode="decimal">
+              </span>
+            </label>
+            <label class="field">
+              <span>Available cash savings</span>
+              <span class="input-prefix">
+                <span aria-hidden="true">$</span>
+                <input id="cashSavings" type="number" min="0" step="100" value="6000" inputmode="decimal">
+              </span>
+            </label>
+          </div>
+
+          <div class="risk-control">
+            <div class="risk-label-row">
+              <label for="riskTolerance">Risk tolerance</label>
+              <output id="riskToleranceOutput" for="riskTolerance">5 / 10 · balanced</output>
+            </div>
+            <input id="riskTolerance" type="range" min="1" max="10" step="1" value="5">
+            <div class="range-endpoints" aria-hidden="true">
+              <span>capital preservation</span>
+              <span>maximum growth</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel allocation-panel" aria-labelledby="allocationTitle">
+          <div class="panel-heading">
+            <div>
+              <p class="section-kicker">Step 2</p>
+              <h2 id="allocationTitle">Allocation controls</h2>
+            </div>
+            <span class="status-pill" id="allocationTotal">100.0%</span>
+          </div>
+          <p class="panel-note">
+            Moving one slider proportionally rebalances the others so the portfolio always totals 100%.
+          </p>
+          <div class="allocation-list" id="allocationSliders"></div>
+        </section>
+      </section>
+
+      <section class="metrics-section" aria-labelledby="metricsTitle">
+        <div class="section-heading">
+          <p class="section-kicker">Step 3</p>
+          <h2 id="metricsTitle">Portfolio risk diagnostics</h2>
+          <p>Annualized educational-model statistics update with every allocation change.</p>
+        </div>
+        <div class="metrics-grid">
+          <article class="metric-card">
+            <span class="metric-label">Expected return</span>
+            <strong id="metricExpectedReturn">—</strong>
+            <small>Weighted arithmetic annual mean</small>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">Volatility</span>
+            <strong id="metricVolatility">—</strong>
+            <small>σ = √(w′Σw)</small>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">Historical max drawdown</span>
+            <strong id="metricMaxDrawdown">—</strong>
+            <small>Peak-to-trough loss in illustrative history</small>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">Sharpe ratio</span>
+            <strong id="metricSharpe">—</strong>
+            <small>Excess return per unit of total risk</small>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">Sortino ratio</span>
+            <strong id="metricSortino">—</strong>
+            <small>Excess return per unit of downside risk</small>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">95% parametric VaR</span>
+            <strong id="metricVar95">—</strong>
+            <small>Annual loss threshold under normal model</small>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">99% parametric VaR</span>
+            <strong id="metricVar99">—</strong>
+            <small>More severe normal-model tail threshold</small>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">95% historical VaR</span>
+            <strong id="metricHistVar95">—</strong>
+            <small>5th percentile of illustrative annual history</small>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">99% historical VaR</span>
+            <strong id="metricHistVar99">—</strong>
+            <small>1st percentile of illustrative annual history</small>
+          </article>
+        </div>
+      </section>
+
+      <section class="charts-grid" aria-label="Portfolio visual analytics">
+        <article class="panel chart-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="section-kicker">Mean-variance geometry</p>
+              <h2>Efficient frontier</h2>
+            </div>
+            <span class="legend-chip"><span class="legend-dot current-dot"></span>current</span>
+          </div>
+          <div class="chart-frame" id="frontierChart" role="img" aria-label="Efficient frontier chart"></div>
+          <p class="chart-caption">
+            The curve is the long-only minimum-volatility portfolio for each achievable expected return above the global minimum-variance portfolio.
+          </p>
+        </article>
+
+        <article class="panel chart-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="section-kicker">Seeded stochastic paths</p>
+              <h2>Monte Carlo wealth fan</h2>
+            </div>
+            <span class="legend-chip">P10–P90 band</span>
+          </div>
+          <div class="chart-frame" id="monteCarloChart" role="img" aria-label="Monte Carlo percentile fan chart"></div>
+          <p class="chart-caption" id="monteCarloSummary">
+            Inflation-adjusted percentile outcomes will appear here.
+          </p>
+        </article>
+      </section>
+
+      <section class="insight-grid">
+        <article class="panel fee-panel" aria-labelledby="feeTitle">
+          <div class="panel-heading">
+            <div>
+              <p class="section-kicker">Compounding friction</p>
+              <h2 id="feeTitle">Fee-drag comparison</h2>
+            </div>
+          </div>
+          <div id="feeComparison" class="fee-comparison"></div>
+        </article>
+
+        <article class="panel decision-panel" id="decision-assistant" aria-labelledby="assistantTitle">
+          <div class="panel-heading">
+            <div>
+              <p class="section-kicker">Explainable rules</p>
+              <h2 id="assistantTitle">Decision assistant</h2>
+            </div>
+            <span class="status-pill" id="assistantSummary">—</span>
+          </div>
+          <div class="assistant-intro">
+            <p>
+              Transparent rules flag concentration, risk-capacity mismatch, recurring fee drag, and cash-buffer shortfalls. Each finding shows its evidence.
+            </p>
+          </div>
+          <div class="insight-list" id="insightList"></div>
+        </article>
+      </section>
+
+      <section class="panel export-panel" aria-labelledby="exportTitle">
+        <div class="panel-heading">
+          <div>
+            <p class="section-kicker">Step 4</p>
+            <h2 id="exportTitle">Export decision report</h2>
+          </div>
+        </div>
+        <p>
+          Download a reproducible snapshot containing inputs, allocation, risk diagnostics, percentile outcomes, fee comparison, and assistant findings.
+        </p>
+        <div class="export-actions">
+          <button class="button button-primary" id="exportJson" type="button">Download JSON report</button>
+          <button class="button button-secondary" id="exportMarkdown" type="button">Download Markdown report</button>
+        </div>
+      </section>
+
+      <section class="methodology" id="methodology" aria-labelledby="methodologyTitle">
+        <div class="section-heading">
+          <p class="section-kicker">Transparent methodology</p>
+          <h2 id="methodologyTitle">What the studio calculates</h2>
+        </div>
+        <div class="method-grid">
+          <details open>
+            <summary>Modern Portfolio Theory</summary>
+            <p>
+              Portfolio expected return is μ<sub>p</sub> = w′μ. Variance is σ<sub>p</sub>² = w′Σw using the illustrative covariance matrix. The efficient-frontier sweep solves a long-only, fully invested minimum-variance problem at each target return by enumerating active sets and checking KKT multipliers.
+            </p>
+          </details>
+          <details>
+            <summary>Risk ratios and Value-at-Risk</summary>
+            <p>
+              Sharpe ratio uses total volatility; Sortino ratio uses the exact normal-model second lower partial moment around the T-bill rate. Parametric VaR is z<sub>c</sub>σ − μ. Historical VaR is read from the embedded illustrative annual return series.
+            </p>
+          </details>
+          <details>
+            <summary>Seeded Monte Carlo simulation</summary>
+            <p>
+              One thousand deterministic paths use a mulberry32 seed, Box-Muller normals, Cholesky-correlated monthly shocks, monthly compounding, recurring fund fees, and inflation deflation. Contributions are treated as today's dollars and rise with inflation so the fan chart is expressed in real purchasing power.
+            </p>
+          </details>
+          <details>
+            <summary>Decision-assistant boundaries</summary>
+            <p>
+              The assistant is rule-based and explainable. It does not know taxes, account types, personal liabilities, risk behavior, job stability, or live valuations. It is a learning tool for comparing assumptions, not individualized financial advice.
+            </p>
+          </details>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <p>
+        QuantScout is an offline educational decision-support demonstration. Illustrative assumptions can be wrong; real investment decisions involve taxes, fees, constraints, behavior, and risks not modeled here.
+      </p>
+    </footer>
+
+    <noscript>
+      <div class="noscript-warning">
+        QuantScout needs JavaScript enabled because all calculations run locally in your browser.
+      </div>
+    </noscript>
+  </body>
+</html>
