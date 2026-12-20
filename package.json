@@ -14,7 +14,7 @@
     "offline-first",
     "zero-dependency"
   ],
-  "license": "UNLICENSED",
+  "license": "MIT",
   "dependencies": {},
   "devDependencies": {}
 }

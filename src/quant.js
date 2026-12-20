@@ -1,9 +1,10 @@
 /**
  * QuantScout quantitative finance engine.
  *
- * The parameters in this module are illustrative, education-oriented annual
- * assumptions inspired by long-run capital-market behavior. They are not live
- * market data, predictions, or financial advice.
+ * The forward-looking parameters in this module are illustrative annual
+ * assumptions, chosen by hand. Historical returns come from the public table in
+ * DATA_SOURCE, except where a series is labeled illustrative. Nothing here is
+ * live market data, a prediction, or financial advice.
  */
 
 export const EDUCATIONAL_DISCLAIMER =
@@ -12,6 +13,8 @@ export const EDUCATIONAL_DISCLAIMER =
 export const DEFAULT_RISK_FREE_RATE = 0.024;
 export const LOW_INDEX_FEE_RATE = 0.0003; // 0.03% annual expense ratio
 export const HIGH_ACTIVE_FEE_RATE = 0.012; // 1.20% annual expense ratio
+
+export const REAL_DOLLAR_BASIS = 'real-today-dollars-contributions-inflation-indexed';
 
 export const ASSET_CLASSES = Object.freeze([
   {
@@ -80,34 +83,106 @@ export const CORRELATION_MATRIX = Object.freeze([
   Object.freeze([0.75, 0.68, 0.18, 0.02, 0.12, 1.0]),
 ]);
 
-// Twenty illustrative annual observations (2005-2024) used only to demonstrate
-// the mechanics of historical VaR in a fully offline educational model.
+// Annual nominal total returns, calendar years 1928-2025, copied from the public
+// table named below and rounded to the two percentage decimals it displays.
+// tests/quant.test.mjs pins spot values and long-run averages from the source.
+export const DATA_SOURCE = Object.freeze({
+  title: 'Historical Returns on Stocks, Bonds and Bills',
+  author: 'Aswath Damodaran, NYU Stern School of Business',
+  url: 'https://pages.stern.nyu.edu/~adamodar/New_Home_Page/datafile/histretSP.html',
+  accessed: '2026-12-19',
+  series: Object.freeze({
+    usEquities: 'S&P 500 (includes dividends)',
+    treasuryBonds: 'US T. Bond (10-year)',
+    treasuryBills: '3-month T.Bill',
+    gold: 'Gold',
+  }),
+});
+
+export const CITED_YEARS = Object.freeze(
+  Array.from({ length: 98 }, (_, index) => 1928 + index),
+);
+
+export const CITED_RETURNS = Object.freeze({
+  usEquities: Object.freeze([
+    0.4381, -0.083, -0.2512, -0.4384, -0.0864, 0.4998, -0.0119, 0.4674, 0.3194, -0.3534,
+    0.2928, -0.011, -0.1067, -0.1277, 0.1917, 0.2506, 0.1903, 0.3582, -0.0843, 0.052,
+    0.057, 0.183, 0.3081, 0.2368, 0.1815, -0.0121, 0.5256, 0.326, 0.0744, -0.1046,
+    0.4372, 0.1206, 0.0034, 0.2664, -0.0881, 0.2261, 0.1642, 0.124, -0.0997, 0.238,
+    0.1081, -0.0824, 0.0356, 0.1422, 0.1876, -0.1431, -0.259, 0.37, 0.2383, -0.0698,
+    0.0651, 0.1852, 0.3174, -0.047, 0.2042, 0.2234, 0.0615, 0.3124, 0.1849, 0.0581,
+    0.1654, 0.3148, -0.0306, 0.3023, 0.0749, 0.0997, 0.0133, 0.372, 0.2268, 0.331,
+    0.2834, 0.2089, -0.0903, -0.1185, -0.2197, 0.2836, 0.1074, 0.0483, 0.1561, 0.0548,
+    -0.3655, 0.2594, 0.1482, 0.021, 0.1589, 0.3215, 0.1352, 0.0138, 0.1177, 0.2161,
+    -0.0423, 0.3121, 0.1802, 0.2847, -0.1804, 0.2606, 0.2488, 0.1778,
+  ]),
+  treasuryBonds: Object.freeze([
+    0.0084, 0.042, 0.0454, -0.0256, 0.0879, 0.0186, 0.0796, 0.0447, 0.0502, 0.0138,
+    0.0421, 0.0441, 0.054, -0.0202, 0.0229, 0.0249, 0.0258, 0.038, 0.0313, 0.0092,
+    0.0195, 0.0466, 0.0043, -0.003, 0.0227, 0.0414, 0.0329, -0.0134, -0.0226, 0.068,
+    -0.021, -0.0265, 0.1164, 0.0206, 0.0569, 0.0168, 0.0373, 0.0072, 0.0291, -0.0158,
+    0.0327, -0.0501, 0.1675, 0.0979, 0.0282, 0.0366, 0.0199, 0.0361, 0.1598, 0.0129,
+    -0.0078, 0.0067, -0.0299, 0.082, 0.3281, 0.032, 0.1373, 0.2571, 0.2428, -0.0496,
+    0.0822, 0.1769, 0.0624, 0.15, 0.0936, 0.1421, -0.0804, 0.2348, 0.0143, 0.0994,
+    0.1492, -0.0825, 0.1666, 0.0557, 0.1512, 0.0038, 0.0449, 0.0287, 0.0196, 0.1021,
+    0.201, -0.1112, 0.0846, 0.1604, 0.0297, -0.091, 0.1075, 0.0128, 0.0069, 0.028,
+    -0.0002, 0.0964, 0.1133, -0.0442, -0.1783, 0.0388, -0.0164, 0.078,
+  ]),
+  treasuryBills: Object.freeze([
+    0.0308, 0.0316, 0.0455, 0.0231, 0.0107, 0.0096, 0.0028, 0.0017, 0.0017, 0.0028,
+    0.0007, 0.0005, 0.0004, 0.0013, 0.0034, 0.0038, 0.0038, 0.0038, 0.0038, 0.006,
+    0.0105, 0.0112, 0.012, 0.0152, 0.0172, 0.0189, 0.0094, 0.0172, 0.0262, 0.0322,
+    0.0177, 0.0339, 0.0287, 0.0235, 0.0277, 0.0316, 0.0355, 0.0395, 0.0486, 0.0429,
+    0.0534, 0.0667, 0.0639, 0.0433, 0.0406, 0.0704, 0.0785, 0.0579, 0.0498, 0.0526,
+    0.0718, 0.1005, 0.1139, 0.1404, 0.1109, 0.0895, 0.0992, 0.0772, 0.0615, 0.0596,
+    0.0689, 0.0839, 0.0775, 0.0554, 0.0351, 0.0307, 0.0437, 0.0566, 0.0515, 0.052,
+    0.0491, 0.0478, 0.06, 0.0348, 0.0164, 0.0103, 0.014, 0.0322, 0.0485, 0.0448,
+    0.014, 0.0015, 0.0014, 0.0005, 0.0009, 0.0006, 0.0003, 0.0005, 0.0032, 0.0095,
+    0.0197, 0.0211, 0.0036, 0.0004, 0.0209, 0.0528, 0.0518, 0.0421,
+  ]),
+  gold: Object.freeze([
+    0.001, -0.0015, 0.001, -0.1738, 0.2128, 0.2726, 0.3175, 0.0043, 0.0009, -0.0023,
+    0.0017, -0.0123, -0.0166, 0, 0, 0, 0, 0.0254, 0, 0,
+    0, -0.087, 0.0956, 0, -0.0035, 0.0069, 0.0057, -0.0003, -0.0011, -0.0011,
+    0.0043, 0, 0.0048, -0.0006, -0.0006, -0.004, 0.0003, 0.0006, 0.0003, -0.0051,
+    0.1247, 0.0501, -0.0945, 0.1669, 0.4878, 0.7296, 0.6615, -0.248, -0.041, 0.2264,
+    0.3701, 1.2655, 0.1519, -0.326, 0.1562, -0.168, -0.1938, 0.06, 0.1896, 0.2453,
+    -0.1526, -0.0284, -0.0311, -0.0856, -0.0573, 0.1768, -0.0217, 0.0098, -0.0459, -0.2141,
+    -0.0083, 0.0085, -0.0544, 0.0075, 0.2557, 0.1989, 0.0465, 0.1777, 0.232, 0.3192,
+    0.0432, 0.2504, 0.2924, 0.1202, 0.0568, -0.2761, 0.0012, -0.1211, 0.081, 0.1266,
+    -0.0093, 0.1908, 0.2417, -0.0375, 0.0055, 0.1326, 0.2596, 0.6622,
+  ]),
+});
+
+// Twenty annual observations (2005-2024) used for historical VaR and drawdown.
+// Four series are slices of the cited table. International equities and REITs
+// are not in that table, so those two remain uncited illustrative values.
 export const HISTORICAL_YEARS = Object.freeze([
   2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014,
   2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024,
 ]);
 
+export const ILLUSTRATIVE_HISTORY_IDS = Object.freeze([
+  'internationalEquities',
+  'realEstateReits',
+]);
+
+function citedWindow(assetId) {
+  const start = CITED_YEARS.indexOf(HISTORICAL_YEARS[0]);
+  return Object.freeze(
+    CITED_RETURNS[assetId].slice(start, start + HISTORICAL_YEARS.length),
+  );
+}
+
 export const HISTORICAL_RETURNS = Object.freeze({
-  usEquities: Object.freeze([
-    0.049, 0.158, 0.055, -0.37, 0.265, 0.151, 0.021, 0.16, 0.324, 0.137,
-    0.014, 0.12, 0.218, -0.044, 0.315, 0.184, 0.287, -0.181, 0.262, 0.25,
-  ]),
+  usEquities: citedWindow('usEquities'),
   internationalEquities: Object.freeze([
     0.14, 0.2, 0.11, -0.43, 0.32, 0.08, -0.12, 0.17, 0.15, -0.05,
     -0.01, 0.01, 0.25, -0.14, 0.22, 0.08, 0.11, -0.16, 0.18, 0.05,
   ]),
-  treasuryBonds: Object.freeze([
-    0.02, 0.01, 0.07, 0.2, -0.09, 0.06, 0.1, 0.02, -0.03, 0.05,
-    0.01, 0.01, 0.02, 0.0, 0.07, 0.08, -0.03, -0.17, 0.03, 0.01,
-  ]),
-  treasuryBills: Object.freeze([
-    0.03, 0.045, 0.045, 0.015, 0.002, 0.001, 0.001, 0.001, 0.001, 0.001,
-    0.0, 0.003, 0.009, 0.019, 0.022, 0.005, 0.001, 0.015, 0.049, 0.052,
-  ]),
-  gold: Object.freeze([
-    0.18, 0.23, 0.31, 0.05, 0.24, 0.29, 0.1, 0.07, -0.28, -0.02,
-    -0.11, 0.09, 0.13, -0.02, 0.18, 0.25, -0.04, -0.01, 0.13, 0.27,
-  ]),
+  treasuryBonds: citedWindow('treasuryBonds'),
+  treasuryBills: citedWindow('treasuryBills'),
+  gold: citedWindow('gold'),
   realEstateReits: Object.freeze([
     0.08, 0.35, -0.16, -0.37, 0.28, 0.28, 0.08, 0.18, 0.03, 0.3,
     0.02, 0.08, 0.05, -0.05, 0.26, -0.08, 0.43, -0.25, 0.11, 0.08,
@@ -826,6 +901,9 @@ function summarizeFiniteValues(values) {
  * wealth is real purchasing power: nominal wealth is deflated by the supplied
  * inflation rate. When inflateContributions is true, monthlyContribution is in
  * today's dollars and nominal contributions rise with inflation.
+ *
+ * comparisonFeeRates replays the same random shocks at other fee rates, so fee
+ * outcomes share the chart's units, percentile method and market paths.
  */
 export function simulateMonteCarlo({
   weights = null,
@@ -839,6 +917,7 @@ export function simulateMonteCarlo({
   goalAmount = 0,
   annualFeeRate = LOW_INDEX_FEE_RATE,
   inflateContributions = true,
+  comparisonFeeRates = [],
 } = {}) {
   assertFiniteNumber(initialWealth, 'initialWealth');
   assertFiniteNumber(monthlyContribution, 'monthlyContribution');
@@ -855,6 +934,10 @@ export function simulateMonteCarlo({
   if (inflationRate <= -0.99) {
     throw new RangeError('inflationRate must be greater than -99%');
   }
+  comparisonFeeRates.forEach((rate) => {
+    assertFiniteNumber(rate, 'comparisonFeeRates entry');
+    if (rate < 0) throw new RangeError('comparison fee rates cannot be negative');
+  });
 
   const normalizedWeights = normalizeWeights(weights ?? {}, assets);
   const annualCovariance = buildCovarianceMatrix(assets);
@@ -871,10 +954,12 @@ export function simulateMonteCarlo({
   const annualRealPaths = [];
   const finalRealWealths = [];
   const goalReachCountsByYear = Array(years + 1).fill(0);
+  const comparisonFinals = comparisonFeeRates.map(() => []);
 
   for (let path = 0; path < paths; path += 1) {
     let nominalWealth = initialWealth;
     const realSeries = [initialWealth];
+    const comparisonWealth = comparisonFeeRates.map(() => initialWealth);
     if (goalAmount > 0 && initialWealth >= goalAmount) {
       goalReachCountsByYear[0] += 1;
     }
@@ -888,7 +973,8 @@ export function simulateMonteCarlo({
         }
         return monthlyMeans[assetIndex] + correlatedShock;
       });
-      const portfolioReturn = dot(normalizedWeights, correlatedAssetReturns) - monthlyFee;
+      const grossReturn = dot(normalizedWeights, correlatedAssetReturns);
+      const portfolioReturn = grossReturn - monthlyFee;
       nominalWealth *= 1 + portfolioReturn;
 
       const inflationFactor = Math.pow(1 + inflationRate, month / 12);
@@ -896,6 +982,11 @@ export function simulateMonteCarlo({
         ? monthlyContribution * inflationFactor
         : monthlyContribution;
       nominalWealth += nominalContribution;
+      for (let index = 0; index < comparisonWealth.length; index += 1) {
+        const netReturn = grossReturn - comparisonFeeRates[index] / 12;
+        comparisonWealth[index] =
+          comparisonWealth[index] * (1 + netReturn) + nominalContribution;
+      }
 
       if (month % 12 === 0) {
         const realWealth = nominalWealth / inflationFactor;
@@ -908,6 +999,10 @@ export function simulateMonteCarlo({
 
     annualRealPaths.push(realSeries);
     finalRealWealths.push(realSeries[realSeries.length - 1]);
+    const finalInflationFactor = Math.pow(1 + inflationRate, years);
+    comparisonWealth.forEach((wealth, index) => {
+      comparisonFinals[index].push(wealth / finalInflationFactor);
+    });
   }
 
   const percentilesByYear = Array.from({ length: years + 1 }, (_, year) => {
@@ -930,7 +1025,7 @@ export function simulateMonteCarlo({
     months,
     years,
     currencyBasis: inflateContributions
-      ? 'real-today-dollars-contributions-inflation-indexed'
+      ? REAL_DOLLAR_BASIS
       : 'real-today-dollars-fixed-nominal-contributions',
     percentilesByYear,
     final: {
@@ -939,6 +1034,10 @@ export function simulateMonteCarlo({
       goalProbability: goalAmount > 0 ? goalReachCountsByYear[years] / paths : null,
     },
     finalRealWealths,
+    feeOutcomes: comparisonFeeRates.map((rate, index) => ({
+      annualFeeRate: rate,
+      ...summarizeFiniteValues(comparisonFinals[index]),
+    })),
     samplePaths: annualRealPaths.slice(0, 24),
     assumptions: {
       initialWealth,
@@ -993,6 +1092,11 @@ export function futureValueWithFee({
   return initialFutureValue + contributionFutureValue;
 }
 
+/**
+ * Closed-form fee comparison on a single path with no volatility. With an
+ * inflationRate, contributions rise with inflation and results are in today's
+ * dollars, matching the Monte Carlo mean. Without one, results are nominal.
+ */
 export function compareFeeDrag({
   initialWealth = 10000,
   monthlyContribution = 250,
@@ -1000,27 +1104,40 @@ export function compareFeeDrag({
   years = 20,
   lowFeeRate = LOW_INDEX_FEE_RATE,
   highFeeRate = HIGH_ACTIVE_FEE_RATE,
+  inflationRate = 0,
 } = {}) {
+  assertFiniteNumber(inflationRate, 'inflationRate');
+  if (inflationRate <= -0.99) {
+    throw new RangeError('inflationRate must be greater than -99%');
+  }
   if (lowFeeRate < 0 || highFeeRate < 0) {
     throw new RangeError('comparison fee rates cannot be negative');
   }
   if (highFeeRate < lowFeeRate) {
     throw new RangeError('highFeeRate must be greater than or equal to lowFeeRate');
   }
-  const lowFeeFutureValue = futureValueWithFee({
-    initialWealth,
-    monthlyContribution,
-    annualReturn,
-    annualFeeRate: lowFeeRate,
-    years,
-  });
-  const highFeeFutureValue = futureValueWithFee({
-    initialWealth,
-    monthlyContribution,
-    annualReturn,
-    annualFeeRate: highFeeRate,
-    years,
-  });
+  const months = Math.round(years * 12);
+  const monthlyInflation = Math.pow(1 + inflationRate, 1 / 12);
+  const realFutureValue = (annualFeeRate) => {
+    if (inflationRate === 0) {
+      return futureValueWithFee({
+        initialWealth,
+        monthlyContribution,
+        annualReturn,
+        annualFeeRate,
+        years,
+      });
+    }
+    const netGrowth = Math.pow(1 + annualReturn, 1 / 12) - annualFeeRate / 12;
+    const realGrowth = netGrowth / monthlyInflation;
+    let wealth = initialWealth;
+    for (let month = 0; month < months; month += 1) {
+      wealth = wealth * realGrowth + monthlyContribution;
+    }
+    return wealth;
+  };
+  const lowFeeFutureValue = realFutureValue(lowFeeRate);
+  const highFeeFutureValue = realFutureValue(highFeeRate);
   const feeDrag = lowFeeFutureValue - highFeeFutureValue;
   return {
     initialWealth,
@@ -1029,11 +1146,277 @@ export function compareFeeDrag({
     years,
     lowFeeRate,
     highFeeRate,
+    inflationRate,
+    currencyBasis: inflationRate === 0 ? 'nominal-dollars' : REAL_DOLLAR_BASIS,
     lowFeeFutureValue,
     highFeeFutureValue,
     feeDrag,
     percentOfLowFeeOutcomeConsumed: lowFeeFutureValue === 0 ? 0 : feeDrag / lowFeeFutureValue,
     totalContributions: initialWealth + monthlyContribution * Math.round(years * 12),
+  };
+}
+
+/**
+ * Fee comparison shown in the app. Both outcomes are medians, in today's
+ * dollars, of the same seeded paths as the wealth chart, so the low-fee value
+ * equals the chart median whenever the chart uses the low fee.
+ */
+export function feeDragFromSimulation(
+  monteCarlo,
+  lowFeeRate = LOW_INDEX_FEE_RATE,
+  highFeeRate = HIGH_ACTIVE_FEE_RATE,
+) {
+  const outcome = (rate) => {
+    const match = monteCarlo.feeOutcomes.find((entry) => entry.annualFeeRate === rate);
+    if (!match) throw new RangeError(`simulation has no fee outcome for ${rate}`);
+    return match;
+  };
+  if (highFeeRate < lowFeeRate) {
+    throw new RangeError('highFeeRate must be greater than or equal to lowFeeRate');
+  }
+  const lowFeeMedian = outcome(lowFeeRate).p50;
+  const highFeeMedian = outcome(highFeeRate).p50;
+  const feeDrag = lowFeeMedian - highFeeMedian;
+  return {
+    currencyBasis: monteCarlo.currencyBasis,
+    statistic: 'median-of-seeded-paths',
+    years: monteCarlo.years,
+    lowFeeRate,
+    highFeeRate,
+    lowFeeMedian,
+    highFeeMedian,
+    feeDrag,
+    percentOfLowFeeOutcomeConsumed: lowFeeMedian === 0 ? 0 : feeDrag / lowFeeMedian,
+  };
+}
+
+/** Averages of one cited return series over an inclusive range of years. */
+export function citedReturnSummary(
+  assetId,
+  firstYear = CITED_YEARS[0],
+  lastYear = CITED_YEARS[CITED_YEARS.length - 1],
+) {
+  const series = CITED_RETURNS[assetId];
+  if (!series) throw new RangeError(`no cited return series for ${assetId}`);
+  const start = CITED_YEARS.indexOf(firstYear);
+  const end = CITED_YEARS.indexOf(lastYear);
+  if (start < 0 || end < start) throw new RangeError('years are outside the cited table');
+  const returns = series.slice(start, end + 1);
+  return {
+    firstYear,
+    lastYear,
+    arithmeticMean: returns.reduce((sum, value) => sum + value, 0) / returns.length,
+    compoundReturn:
+      Math.pow(returns.reduce((wealth, value) => wealth * (1 + value), 1), 1 / returns.length) - 1,
+  };
+}
+
+const BACKTEST_IDS = Object.freeze(['usEquities', 'treasuryBonds', 'treasuryBills', 'gold']);
+const RISKY_IDS = Object.freeze(['usEquities', 'treasuryBonds', 'gold']);
+
+// Gold starts trading freely after August 1971, so the sample begins in 1972.
+// The first twenty years are training only. Every model setting was written
+// down before the first run and has not been tuned against held-out results.
+export const BACKTEST_SETTINGS = Object.freeze({
+  firstTrainingYear: 1972,
+  firstHeldOutYear: 1992,
+  lastHeldOutYear: CITED_YEARS[CITED_YEARS.length - 1],
+  halfLifeYears: 5,
+  warmupYears: 5,
+  ridgePenalty: 10,
+  maximumRiskyWeight: 0.6,
+});
+
+/**
+ * Collapse the six app sleeves onto the four cited series. International stocks
+ * and REITs have no cited series, so the S&P 500 stands in for both. That keeps
+ * the portfolio's growth share but removes its global and property mix.
+ */
+export function backtestWeights(weights) {
+  const byId = weightArrayToObject(normalizeWeights(weights));
+  return {
+    usEquities: byId.usEquities + byId.internationalEquities + byId.realEstateReits,
+    treasuryBonds: byId.treasuryBonds,
+    treasuryBills: byId.treasuryBills,
+    gold: byId.gold,
+  };
+}
+
+function exponentialMoments(values, halfLifeYears) {
+  const decay = Math.pow(0.5, 1 / halfLifeYears);
+  let total = 0;
+  let mean = 0;
+  values.forEach((value, index) => {
+    const weight = Math.pow(decay, values.length - 1 - index);
+    total += weight;
+    mean += weight * value;
+  });
+  mean /= total;
+  let variance = 0;
+  values.forEach((value, index) => {
+    variance += Math.pow(decay, values.length - 1 - index) * (value - mean) ** 2;
+  });
+  return { mean, variance: variance / total };
+}
+
+/** Ridge regression on standardized features, with an unpenalized intercept. */
+export function ridgeForecast(features, targets, nextFeatures, penalty) {
+  if (features.length === 0 || features.length !== targets.length) {
+    throw new RangeError('ridge regression needs matching, non-empty features and targets');
+  }
+  const count = features.length;
+  const size = nextFeatures.length;
+  const means = nextFeatures.map(
+    (_, column) => features.reduce((sum, row) => sum + row[column], 0) / count,
+  );
+  const scales = means.map((mean, column) => {
+    const variance = features.reduce((sum, row) => sum + (row[column] - mean) ** 2, 0) / count;
+    return Math.sqrt(variance) || 1;
+  });
+  const standardize = (row) => row.map((value, column) => (value - means[column]) / scales[column]);
+  const rows = features.map(standardize);
+  const targetMean = targets.reduce((sum, value) => sum + value, 0) / count;
+  const system = Array.from({ length: size }, (_, row) =>
+    Array.from({ length: size }, (__, column) =>
+      rows.reduce((sum, entry) => sum + entry[row] * entry[column], row === column ? penalty : 0),
+    ),
+  );
+  const rhs = Array.from({ length: size }, (_, column) =>
+    rows.reduce((sum, entry, index) => sum + entry[column] * (targets[index] - targetMean), 0),
+  );
+  return targetMean + dot(solveLinearSystem(system, rhs), standardize(nextFeatures));
+}
+
+/**
+ * Choose weights for one year from earlier years only. For each risky asset a
+ * ridge regression forecasts the return from last year's return and the
+ * exponentially weighted mean. Forecast excess over last year's T-bill return,
+ * divided by exponentially weighted variance, sets the share. Shares above the
+ * cap, or all of them when no forecast beats bills, go to T-bills.
+ */
+export function ridgeAllocationForYear(
+  year,
+  { returns = CITED_RETURNS, years = CITED_YEARS, settings = BACKTEST_SETTINGS } = {},
+) {
+  const start = years.indexOf(settings.firstTrainingYear);
+  const end = years.indexOf(year) < 0 ? years.length : years.indexOf(year);
+  if (start < 0 || end - start <= settings.warmupYears + 1) {
+    throw new RangeError('not enough earlier years to train the model');
+  }
+  const lastBill = returns.treasuryBills[end - 1];
+  const forecasts = {};
+  const historicalMeans = {};
+  const scores = {};
+  RISKY_IDS.forEach((id) => {
+    const known = returns[id].slice(start, end);
+    const featureRow = (length) => [
+      known[length - 1],
+      exponentialMoments(known.slice(0, length), settings.halfLifeYears).mean,
+    ];
+    const features = [];
+    const targets = [];
+    for (let index = settings.warmupYears; index < known.length; index += 1) {
+      features.push(featureRow(index));
+      targets.push(known[index]);
+    }
+    forecasts[id] = ridgeForecast(
+      features,
+      targets,
+      featureRow(known.length),
+      settings.ridgePenalty,
+    );
+    historicalMeans[id] = known.reduce((sum, value) => sum + value, 0) / known.length;
+    const { variance } = exponentialMoments(known, settings.halfLifeYears);
+    scores[id] = Math.max(0, forecasts[id] - lastBill) / Math.max(variance, 1e-6);
+  });
+  const total = RISKY_IDS.reduce((sum, id) => sum + scores[id], 0);
+  const weights = { usEquities: 0, treasuryBonds: 0, treasuryBills: 1, gold: 0 };
+  if (total > 0) {
+    RISKY_IDS.forEach((id) => {
+      weights[id] = Math.min(settings.maximumRiskyWeight, scores[id] / total);
+      weights.treasuryBills -= weights[id];
+    });
+    weights.treasuryBills = Math.max(0, weights.treasuryBills);
+  }
+  return { weights, forecasts, historicalMeans };
+}
+
+function backtestMetrics(portfolioReturns, billReturns) {
+  const wealth = [1];
+  portfolioReturns.forEach((value) => wealth.push(wealth[wealth.length - 1] * (1 + value)));
+  const count = portfolioReturns.length;
+  const excess = portfolioReturns.map((value, index) => value - billReturns[index]);
+  const average = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
+  const sampleDeviation = (values) => {
+    const mean = average(values);
+    return Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (count - 1));
+  };
+  return {
+    compoundReturn: Math.pow(wealth[count], 1 / count) - 1,
+    volatility: sampleDeviation(portfolioReturns),
+    sharpe: average(excess) / sampleDeviation(excess),
+    maxDrawdown: maxDrawdown(wealth).maxDrawdown,
+    worstYear: Math.min(...portfolioReturns),
+    growthOfOneDollar: wealth[count],
+    wealth,
+  };
+}
+
+/** Walk the ridge model through the held-out years, refitting it every year. */
+export function runRidgeWalkForward(options = {}) {
+  const { returns = CITED_RETURNS, years = CITED_YEARS, settings = BACKTEST_SETTINGS } = options;
+  const heldOutYears = years.filter(
+    (year) => year >= settings.firstHeldOutYear && year <= settings.lastHeldOutYear,
+  );
+  let modelError = 0;
+  let meanError = 0;
+  const allocations = heldOutYears.map((year) => {
+    const decision = ridgeAllocationForYear(year, { returns, years, settings });
+    const index = years.indexOf(year);
+    RISKY_IDS.forEach((id) => {
+      modelError += (returns[id][index] - decision.forecasts[id]) ** 2;
+      meanError += (returns[id][index] - decision.historicalMeans[id]) ** 2;
+    });
+    return { year, weights: decision.weights };
+  });
+  const observations = heldOutYears.length * RISKY_IDS.length;
+  return {
+    allocations,
+    forecast: {
+      ridgeRmse: Math.sqrt(modelError / observations),
+      historicalMeanRmse: Math.sqrt(meanError / observations),
+    },
+  };
+}
+
+/**
+ * Compare a QuantScout allocation, a 60/40 portfolio and the ridge model on the
+ * held-out years. All are rebalanced annually and use nominal returns before
+ * fees, taxes and trading costs.
+ */
+export function runHeldOutBacktest(weights, walkForward = runRidgeWalkForward()) {
+  const fixed = backtestWeights(weights);
+  const benchmark = { usEquities: 0.6, treasuryBonds: 0.4, treasuryBills: 0, gold: 0 };
+  const heldOutYears = walkForward.allocations.map((entry) => entry.year);
+  const returnIn = (year, mix) => {
+    const index = CITED_YEARS.indexOf(year);
+    return BACKTEST_IDS.reduce((sum, id) => sum + mix[id] * CITED_RETURNS[id][index], 0);
+  };
+  const bills = heldOutYears.map(
+    (year) => CITED_RETURNS.treasuryBills[CITED_YEARS.indexOf(year)],
+  );
+  const score = (mixForIndex) =>
+    backtestMetrics(heldOutYears.map((year, index) => returnIn(year, mixForIndex(index))), bills);
+  return {
+    firstYear: heldOutYears[0],
+    lastYear: heldOutYears[heldOutYears.length - 1],
+    yearCount: heldOutYears.length,
+    basis: 'nominal returns, annual rebalancing, before fees, taxes and trading costs',
+    mappedAllocation: fixed,
+    quantScout: score(() => fixed),
+    sixtyForty: score(() => benchmark),
+    ridge: score((index) => walkForward.allocations[index].weights),
+    forecast: walkForward.forecast,
   };
 }
 

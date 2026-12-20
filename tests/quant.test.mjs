@@ -1,20 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
   ASSET_CLASSES,
+  BACKTEST_SETTINGS,
+  CITED_RETURNS,
+  CITED_YEARS,
   CORRELATION_MATRIX,
   HISTORICAL_RETURNS,
   HISTORICAL_YEARS,
   HIGH_ACTIVE_FEE_RATE,
+  ILLUSTRATIVE_HISTORY_IDS,
   LOW_INDEX_FEE_RATE,
+  REAL_DOLLAR_BASIS,
   analyzeDecisionProfile,
+  backtestWeights,
   buildCovarianceMatrix,
   choleskyDecomposition,
+  citedReturnSummary,
   compareFeeDrag,
   createSeededRandom,
   dot,
   efficientFrontier,
+  feeDragFromSimulation,
   futureValueWithFee,
   historicalPortfolioReturns,
   historicalValueAtRisk,
@@ -30,6 +39,10 @@ import {
   portfolioVariance,
   portfolioVolatility,
   quantile,
+  ridgeAllocationForYear,
+  ridgeForecast,
+  runHeldOutBacktest,
+  runRidgeWalkForward,
   sharpeRatio,
   simulateMonteCarlo,
   solveLinearSystem,
@@ -330,8 +343,8 @@ test('embedded illustrative annual histories all cover the same twenty-year wind
 
 test('historical portfolio return is the weighted asset-return sum for each year', () => {
   const returns = historicalPortfolioReturns({ usEquities: 0.5, treasuryBills: 0.5 });
-  approximately(returns[0], (0.049 + 0.03) / 2, 1e-15);
-  approximately(returns[3], (-0.37 + 0.015) / 2, 1e-15);
+  approximately(returns[0], (0.0483 + 0.0322) / 2, 1e-15);
+  approximately(returns[3], (-0.3655 + 0.014) / 2, 1e-15);
 });
 
 test('historical portfolio returns are invariant to allocation scaling before normalization', () => {
@@ -804,4 +817,213 @@ test('decision assistant summary counts high and medium findings', () => {
   });
   assert.match(analysis.summary, /high-priority/);
   assert.match(analysis.summary, /medium-priority/);
+});
+
+const DEFAULT_MIX = [0.32, 0.16, 0.24, 0.1, 0.08, 0.1];
+const DEFAULT_SCENARIO = {
+  weights: DEFAULT_MIX,
+  initialWealth: 10000,
+  monthlyContribution: 250,
+  years: 20,
+  inflationRate: 0.025,
+  seed: 20270110,
+  annualFeeRate: LOW_INDEX_FEE_RATE,
+  comparisonFeeRates: [LOW_INDEX_FEE_RATE, HIGH_ACTIVE_FEE_RATE],
+};
+
+test('fee card low-fee value equals the wealth chart median in real dollars', () => {
+  const simulation = simulateMonteCarlo(DEFAULT_SCENARIO);
+  const card = feeDragFromSimulation(simulation);
+  assert.equal(card.lowFeeMedian, simulation.final.p50);
+  assert.equal(card.currencyBasis, simulation.currencyBasis);
+  assert.equal(card.currencyBasis, REAL_DOLLAR_BASIS);
+  // The old card showed the nominal 134,569 beside this real 92,882 median.
+  assert.equal(Math.round(card.lowFeeMedian), 92882);
+  assert.equal(Math.round(card.highFeeMedian), 80485);
+  approximately(card.feeDrag, card.lowFeeMedian - card.highFeeMedian, 1e-9);
+});
+
+test('fee card high-fee value equals a separate high-fee simulation', () => {
+  const card = feeDragFromSimulation(simulateMonteCarlo(DEFAULT_SCENARIO));
+  const highFee = simulateMonteCarlo({ ...DEFAULT_SCENARIO, annualFeeRate: HIGH_ACTIVE_FEE_RATE });
+  approximately(card.highFeeMedian, highFee.final.p50, 1e-6);
+});
+
+test('fee card moves with inflation in step with the chart median', () => {
+  const simulation = simulateMonteCarlo({ ...DEFAULT_SCENARIO, inflationRate: 0.05 });
+  const card = feeDragFromSimulation(simulation);
+  assert.equal(card.lowFeeMedian, simulation.final.p50);
+  assert.ok(card.lowFeeMedian < 92000);
+});
+
+test('real closed-form fee comparison matches a zero-volatility simulation', () => {
+  const assets = ASSET_CLASSES.map((asset) => ({ ...asset, volatility: 0 }));
+  const simulation = simulateMonteCarlo({ ...DEFAULT_SCENARIO, weights: [1, 0, 0, 0, 0, 0], assets, paths: 2 });
+  const closedForm = compareFeeDrag({ annualReturn: 0.072, inflationRate: 0.025 });
+  approximately(closedForm.lowFeeFutureValue, simulation.final.p50, 1e-6);
+  approximately(closedForm.highFeeFutureValue, simulation.feeOutcomes[1].p50, 1e-6);
+  assert.equal(closedForm.currencyBasis, REAL_DOLLAR_BASIS);
+});
+
+test('real closed-form value is within sampling error of the simulated mean', () => {
+  const simulation = simulateMonteCarlo(DEFAULT_SCENARIO);
+  const closedForm = compareFeeDrag({
+    annualReturn: portfolioExpectedReturn(DEFAULT_MIX),
+    inflationRate: 0.025,
+  });
+  const standardError = simulation.final.standardDeviation / Math.sqrt(simulation.pathCount);
+  approximately(closedForm.lowFeeFutureValue, simulation.final.mean, 3 * standardError);
+});
+
+test('fee comparison without inflation is labeled nominal', () => {
+  const nominal = compareFeeDrag({ annualReturn: portfolioExpectedReturn(DEFAULT_MIX) });
+  assert.equal(nominal.currencyBasis, 'nominal-dollars');
+  assert.equal(Math.round(nominal.lowFeeFutureValue), 134569);
+});
+
+test('simulation rejects negative comparison fees', () => {
+  assert.throws(() => simulateMonteCarlo({ years: 5, comparisonFeeRates: [-0.01] }), RangeError);
+});
+
+test('cited returns match spot values in the source table', () => {
+  const value = (id, year) => CITED_RETURNS[id][CITED_YEARS.indexOf(year)];
+  assert.equal(value('usEquities', 1928), 0.4381);
+  assert.equal(value('usEquities', 2008), -0.3655);
+  assert.equal(value('treasuryBonds', 2013), -0.091);
+  assert.equal(value('treasuryBills', 2023), 0.0528);
+  assert.equal(value('gold', 2025), 0.6622);
+});
+
+test('cited returns compound to the ending values printed in the source table', () => {
+  // Value of 100 dollars invested at the start of 1928. Bonds are checked to the
+  // end of 2024 because the source disagrees with itself for 2025: its return
+  // column says 7.80% while its value column implies 8.29%.
+  const published = {
+    usEquities: { through: 2025, ending: 1157598.95 },
+    treasuryBonds: { through: 2024, ending: 7159.45 },
+    treasuryBills: { through: 2025, ending: 2578.3 },
+    gold: { through: 2025, ending: 21025.41 },
+  };
+  for (const [id, { through, ending }] of Object.entries(published)) {
+    assert.equal(CITED_RETURNS[id].length, 98);
+    const compounded = CITED_RETURNS[id]
+      .slice(0, CITED_YEARS.indexOf(through) + 1)
+      .reduce((wealth, value) => wealth * (1 + value), 100);
+    approximately(compounded / ending, 1, 0.002, `${id} compounds to ${compounded}`);
+  }
+  assert.equal(CITED_RETURNS.treasuryBonds.at(-1), 0.078);
+});
+
+test('stock averages quoted in the app come from the cited series', () => {
+  const longRun = citedReturnSummary('usEquities');
+  assert.equal((longRun.arithmeticMean * 100).toFixed(1), '11.9');
+  assert.equal((longRun.compoundReturn * 100).toFixed(1), '10.0');
+  assert.ok(ASSET_CLASSES[0].expectedReturn < longRun.compoundReturn);
+  assert.throws(() => citedReturnSummary('realEstateReits'), RangeError);
+});
+
+test('historical window uses cited data for every series not labeled illustrative', () => {
+  const start = CITED_YEARS.indexOf(HISTORICAL_YEARS[0]);
+  for (const asset of ASSET_CLASSES) {
+    if (ILLUSTRATIVE_HISTORY_IDS.includes(asset.id)) {
+      assert.equal(CITED_RETURNS[asset.id], undefined);
+    } else {
+      assert.deepEqual(HISTORICAL_RETURNS[asset.id], CITED_RETURNS[asset.id].slice(start, start + 20));
+    }
+  }
+});
+
+test('ridge regression recovers a line at zero penalty and the mean at a huge one', () => {
+  const features = [[1], [2], [3], [4]];
+  const targets = [3, 5, 7, 9];
+  approximately(ridgeForecast(features, targets, [5], 0), 11, 1e-9);
+  approximately(ridgeForecast(features, targets, [5], 1e12), 6, 1e-6);
+});
+
+test('ridge weights for a year ignore that year and every later year', () => {
+  for (const year of [1992, 2008, 2025]) {
+    const cutoff = CITED_YEARS.indexOf(year);
+    const scrambled = Object.fromEntries(
+      Object.entries(CITED_RETURNS).map(([id, series]) => [
+        id,
+        series.map((value, index) => (index >= cutoff ? 0.9 - value : value)),
+      ]),
+    );
+    assert.deepEqual(
+      ridgeAllocationForYear(year, { returns: scrambled }),
+      ridgeAllocationForYear(year),
+    );
+  }
+});
+
+test('ridge weights do react to the year just before', () => {
+  const index = CITED_YEARS.indexOf(2007);
+  const changed = {
+    ...CITED_RETURNS,
+    usEquities: CITED_RETURNS.usEquities.map((value, at) => (at === index ? value - 0.5 : value)),
+  };
+  assert.notDeepEqual(
+    ridgeAllocationForYear(2008, { returns: changed }).weights,
+    ridgeAllocationForYear(2008).weights,
+  );
+});
+
+test('ridge weights are long-only, capped and fully invested in every held-out year', () => {
+  const { allocations } = runRidgeWalkForward();
+  assert.equal(allocations.length, 34);
+  for (const { weights } of allocations) {
+    const values = Object.values(weights);
+    approximately(values.reduce((sum, value) => sum + value, 0), 1, 1e-12);
+    assert.ok(values.every((value) => value >= 0));
+    for (const id of ['usEquities', 'treasuryBonds', 'gold']) {
+      assert.ok(weights[id] <= BACKTEST_SETTINGS.maximumRiskyWeight);
+    }
+  }
+});
+
+test('backtest mapping keeps the growth share and sums to one', () => {
+  const mapped = backtestWeights(DEFAULT_MIX);
+  approximately(mapped.usEquities, 0.58, 1e-12);
+  approximately(Object.values(mapped).reduce((sum, value) => sum + value, 0), 1, 1e-12);
+});
+
+test('60/40 benchmark matches a direct calculation', () => {
+  const result = runHeldOutBacktest(DEFAULT_MIX);
+  let wealth = 1;
+  for (let year = 1992; year <= 2025; year += 1) {
+    const index = CITED_YEARS.indexOf(year);
+    wealth *= 1 + 0.6 * CITED_RETURNS.usEquities[index] + 0.4 * CITED_RETURNS.treasuryBonds[index];
+  }
+  approximately(result.sixtyForty.growthOfOneDollar, wealth, 1e-10);
+  approximately(result.sixtyForty.compoundReturn, wealth ** (1 / 34) - 1, 1e-12);
+});
+
+test('held-out results published in the README are reproduced exactly', () => {
+  const result = runHeldOutBacktest(DEFAULT_MIX);
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  const percent = (value, digits) => `${(value * 100).toFixed(digits)}%`;
+  for (const [name, metrics] of [
+    ['QuantScout default allocation', result.quantScout],
+    ['60/40 portfolio', result.sixtyForty],
+    ['Ridge model', result.ridge],
+  ]) {
+    const row = `| ${name} | ${percent(metrics.compoundReturn, 2)} | ${percent(metrics.volatility, 1)} | ${metrics.sharpe.toFixed(2)} | ${percent(metrics.maxDrawdown, 1)} | ${percent(metrics.worstYear, 1)} |`;
+    assert.ok(readme.includes(row), `README is missing: ${row}`);
+  }
+  assert.ok(readme.includes(`${percent(result.forecast.ridgeRmse, 1)} against ${percent(result.forecast.historicalMeanRmse, 1)}`));
+});
+
+test('README test count matches this file', () => {
+  const source = readFileSync(new URL(import.meta.url), 'utf8');
+  const count = source.match(/^test\(/gm).length;
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  assert.deepEqual(readme.match(/\d+(?= (?:node:test )?(?:validation )?tests\b)/g), [String(count), String(count)]);
+});
+
+test('app markup has every element the script looks up', () => {
+  const script = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  const markup = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  for (const [, id] of script.matchAll(/querySelector\('#(\w+)'\)/g)) {
+    assert.ok(markup.includes(`id="${id}"`), `missing #${id}`);
+  }
 });

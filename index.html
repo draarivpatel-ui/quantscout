@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="QuantScout is an offline-first educational portfolio risk, efficient frontier, and Monte Carlo decision studio.">
     <meta name="theme-color" content="#101623">
-    <title>QuantScout — Portfolio Risk & Monte Carlo Decision Studio</title>
+    <title>QuantScout: Portfolio Risk & Monte Carlo Decision Studio</title>
     <link rel="icon" href="icon.svg" type="image/svg+xml">
     <link rel="manifest" href="manifest.webmanifest">
     <link rel="stylesheet" href="styles.css">
@@ -20,7 +20,6 @@
           <span class="brand-mark" aria-hidden="true">QS</span>
           <span>
             <strong>QuantScout</strong>
-            <small>Decision Studio</small>
           </span>
         </a>
         <div class="nav-actions">
@@ -37,11 +36,7 @@
     <main id="main" tabindex="-1">
       <section class="hero" id="top" aria-labelledby="heroTitle">
         <div class="hero-copy">
-          <p class="eyebrow">Offline-first · zero dependencies · seeded simulation</p>
           <h1 id="heroTitle">Portfolio risk, made inspectable.</h1>
-          <p class="hero-lede">
-            Explore Modern Portfolio Theory, fee drag, emergency-fund tradeoffs, and inflation-adjusted Monte Carlo outcomes in one transparent educational studio.
-          </p>
           <div class="hero-actions" aria-label="Primary actions">
             <a class="button button-primary" href="#studio">Open the studio</a>
             <a class="button button-secondary" href="#methodology">Read the math</a>
@@ -65,14 +60,13 @@
 
       <div class="notice-banner" role="note">
         <strong>Educational model only.</strong>
-        Asset parameters are illustrative historical-parameter assumptions, not live market data, predictions, recommendations, or financial advice.
+        Forward return and risk assumptions are illustrative, not live market data, predictions, recommendations, or financial advice.
       </div>
 
       <section class="studio-grid" id="studio" aria-label="Interactive portfolio studio">
         <section class="panel controls-panel" aria-labelledby="inputsTitle">
           <div class="panel-heading">
             <div>
-              <p class="section-kicker">Step 1</p>
               <h2 id="inputsTitle">Scenario inputs</h2>
             </div>
             <span class="status-pill" id="calculationStatus">Ready</span>
@@ -106,7 +100,7 @@
               </span>
             </label>
             <label class="field">
-              <span>Horizon <small>5–30 years</small></span>
+              <span>Horizon <small>5 to 30 years</small></span>
               <input id="horizonYears" type="number" min="5" max="30" step="1" value="20" inputmode="numeric">
             </label>
             <label class="field">
@@ -156,69 +150,63 @@
         <section class="panel allocation-panel" aria-labelledby="allocationTitle">
           <div class="panel-heading">
             <div>
-              <p class="section-kicker">Step 2</p>
               <h2 id="allocationTitle">Allocation controls</h2>
             </div>
             <span class="status-pill" id="allocationTotal">100.0%</span>
           </div>
-          <p class="panel-note">
-            Moving one slider proportionally rebalances the others so the portfolio always totals 100%.
-          </p>
           <div class="allocation-list" id="allocationSliders"></div>
         </section>
       </section>
 
       <section class="metrics-section" aria-labelledby="metricsTitle">
         <div class="section-heading">
-          <p class="section-kicker">Step 3</p>
           <h2 id="metricsTitle">Portfolio risk diagnostics</h2>
-          <p>Annualized educational-model statistics update with every allocation change.</p>
         </div>
         <div class="metrics-grid">
           <article class="metric-card">
             <span class="metric-label">Expected return</span>
-            <strong id="metricExpectedReturn">—</strong>
+            <strong id="metricExpectedReturn">n/a</strong>
             <small>Weighted arithmetic annual mean</small>
           </article>
           <article class="metric-card">
             <span class="metric-label">Volatility</span>
-            <strong id="metricVolatility">—</strong>
+            <strong id="metricVolatility">n/a</strong>
             <small>σ = √(w′Σw)</small>
           </article>
           <article class="metric-card">
             <span class="metric-label">Historical max drawdown</span>
-            <strong id="metricMaxDrawdown">—</strong>
-            <small>Peak-to-trough loss in illustrative history</small>
+            <strong id="metricMaxDrawdown">n/a</strong>
+            <small>Peak-to-trough loss, 2005 to 2024, with illustrative international and REIT returns</small>
           </article>
           <article class="metric-card">
             <span class="metric-label">Sharpe ratio</span>
-            <strong id="metricSharpe">—</strong>
+            <strong id="metricSharpe">n/a</strong>
             <small>Excess return per unit of total risk</small>
           </article>
           <article class="metric-card">
             <span class="metric-label">Sortino ratio</span>
-            <strong id="metricSortino">—</strong>
+            <strong id="metricSortino">n/a</strong>
             <small>Excess return per unit of downside risk</small>
           </article>
           <article class="metric-card">
             <span class="metric-label">95% parametric VaR</span>
-            <strong id="metricVar95">—</strong>
+            <strong id="metricVar95">n/a</strong>
             <small>Annual loss threshold under normal model</small>
           </article>
           <article class="metric-card">
             <span class="metric-label">99% parametric VaR</span>
-            <strong id="metricVar99">—</strong>
+            <strong id="metricVar99">n/a</strong>
             <small>More severe normal-model tail threshold</small>
           </article>
           <article class="metric-card">
             <span class="metric-label">95% historical VaR</span>
-            <strong id="metricHistVar95">—</strong>
-            <small>5th percentile of illustrative annual history</small>
+            <strong id="metricHistVar95">n/a</strong>
+            <small>5th percentile, 2005 to 2024, with illustrative international and REIT returns</small>
           </article>
           <article class="metric-card">
             <span class="metric-label">99% historical VaR</span>
-            <strong id="metricHistVar99">—</strong>
-            <small>1st percentile of illustrative annual history</small>
+            <strong id="metricHistVar99">n/a</strong>
+            <small>1st percentile, 2005 to 2024, with illustrative international and REIT returns</small>
           </article>
         </div>
       </section>
@@ -227,7 +215,6 @@
         <article class="panel chart-panel">
           <div class="panel-heading">
             <div>
-              <p class="section-kicker">Mean-variance geometry</p>
               <h2>Efficient frontier</h2>
             </div>
             <span class="legend-chip"><span class="legend-dot current-dot"></span>current</span>
@@ -241,10 +228,9 @@
         <article class="panel chart-panel">
           <div class="panel-heading">
             <div>
-              <p class="section-kicker">Seeded stochastic paths</p>
               <h2>Monte Carlo wealth fan</h2>
             </div>
-            <span class="legend-chip">P10–P90 band</span>
+            <span class="legend-chip">P10 to P90 band</span>
           </div>
           <div class="chart-frame" id="monteCarloChart" role="img" aria-label="Monte Carlo percentile fan chart"></div>
           <p class="chart-caption" id="monteCarloSummary">
@@ -257,7 +243,6 @@
         <article class="panel fee-panel" aria-labelledby="feeTitle">
           <div class="panel-heading">
             <div>
-              <p class="section-kicker">Compounding friction</p>
               <h2 id="feeTitle">Fee-drag comparison</h2>
             </div>
           </div>
@@ -267,30 +252,27 @@
         <article class="panel decision-panel" id="decision-assistant" aria-labelledby="assistantTitle">
           <div class="panel-heading">
             <div>
-              <p class="section-kicker">Explainable rules</p>
               <h2 id="assistantTitle">Decision assistant</h2>
             </div>
-            <span class="status-pill" id="assistantSummary">—</span>
-          </div>
-          <div class="assistant-intro">
-            <p>
-              Transparent rules flag concentration, risk-capacity mismatch, recurring fee drag, and cash-buffer shortfalls. Each finding shows its evidence.
-            </p>
+            <span class="status-pill" id="assistantSummary">n/a</span>
           </div>
           <div class="insight-list" id="insightList"></div>
         </article>
       </section>
 
+      <section class="panel backtest-panel" aria-labelledby="backtestTitle">
+        <div class="panel-heading">
+          <h2 id="backtestTitle">Held-out history test</h2>
+        </div>
+        <div id="backtestResults"></div>
+      </section>
+
       <section class="panel export-panel" aria-labelledby="exportTitle">
         <div class="panel-heading">
           <div>
-            <p class="section-kicker">Step 4</p>
             <h2 id="exportTitle">Export decision report</h2>
           </div>
         </div>
-        <p>
-          Download a reproducible snapshot containing inputs, allocation, risk diagnostics, percentile outcomes, fee comparison, and assistant findings.
-        </p>
         <div class="export-actions">
           <button class="button button-primary" id="exportJson" type="button">Download JSON report</button>
           <button class="button button-secondary" id="exportMarkdown" type="button">Download Markdown report</button>
@@ -299,7 +281,6 @@
 
       <section class="methodology" id="methodology" aria-labelledby="methodologyTitle">
         <div class="section-heading">
-          <p class="section-kicker">Transparent methodology</p>
           <h2 id="methodologyTitle">What the studio calculates</h2>
         </div>
         <div class="method-grid">
@@ -312,13 +293,32 @@
           <details>
             <summary>Risk ratios and Value-at-Risk</summary>
             <p>
-              Sharpe ratio uses total volatility; Sortino ratio uses the exact normal-model second lower partial moment around the T-bill rate. Parametric VaR is z<sub>c</sub>σ − μ. Historical VaR is read from the embedded illustrative annual return series.
+              Sharpe ratio uses total volatility; Sortino ratio uses the exact normal-model second lower partial moment around the T-bill rate. Parametric VaR is z<sub>c</sub>σ − μ. Historical VaR is read from 2005 to 2024 annual returns. US stocks, Treasury bonds, T-bills and gold come from the cited table. The international stock and REIT series are illustrative.
             </p>
           </details>
           <details>
             <summary>Seeded Monte Carlo simulation</summary>
             <p>
               One thousand deterministic paths use a mulberry32 seed, Box-Muller normals, Cholesky-correlated monthly shocks, monthly compounding, recurring fund fees, and inflation deflation. Contributions are treated as today's dollars and rise with inflation so the fan chart is expressed in real purchasing power.
+            </p>
+          </details>
+          <details>
+            <summary>Fee comparison</summary>
+            <p>
+              Each fee rate is applied to the same 1,000 simulated paths as the wealth chart. Both show the median in today's dollars, so the fee card and the chart agree when they use the same fee.
+            </p>
+          </details>
+          <details open>
+            <summary>Data source and return assumptions</summary>
+            <p>
+              Annual returns come from <a href="https://pages.stern.nyu.edu/~adamodar/New_Home_Page/datafile/histretSP.html">Aswath Damodaran, NYU Stern, Historical Returns on Stocks, Bonds and Bills</a>, read on December 19, 2026. The columns used are the S&amp;P 500 with dividends, the 10-year Treasury bond, the 3-month T-bill and gold.
+            </p>
+            <p id="assumptionNote"></p>
+          </details>
+          <details>
+            <summary>Held-out history test</summary>
+            <p>
+              The test covers 1992 to 2025. For each year, a ridge regression is fitted only on earlier years, starting in 1972, the first full year after the dollar's link to gold ended. It forecasts each asset from last year's return and an exponentially weighted average. Forecast return above T-bills is divided by exponentially weighted variance to set the weights, with a 60% cap per asset. The settings were fixed before the first run and were not tuned on the results. Thirty-four years is a small sample, so small gaps between portfolios mean little.
             </p>
           </details>
           <details>
@@ -335,6 +335,7 @@
       <p>
         QuantScout is an offline educational decision-support demonstration. Illustrative assumptions can be wrong; real investment decisions involve taxes, fees, constraints, behavior, and risks not modeled here.
       </p>
+      <p>AI coding tools helped write this app's code, tests and text.</p>
     </footer>
 
     <noscript>

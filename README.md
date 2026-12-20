@@ -2,17 +2,21 @@
 
 **QuantScout** is a complete, zero-dependency, offline-first educational web app for exploring portfolio construction, risk, fees, and inflation-adjusted investment outcomes. It combines exact Modern Portfolio Theory calculations, a long-only efficient-frontier solver, deterministic Monte Carlo simulation, and an explainable rule-based decision assistant in a responsive dark/light dashboard.
 
-> **Educational use only.** QuantScout uses illustrative historical-parameter assumptions and an embedded illustrative annual-return series. It is not live market data, a prediction, a recommendation, or financial advice.
+**Live demo:** https://aariv.xyz/quantscout/
+
+> **Educational use only.** Forward return, risk and correlation assumptions are illustrative. Historical returns are cited below, except for two series labeled illustrative. QuantScout is not live market data, a prediction, a recommendation, or financial advice.
 
 ## Feature overview
 
 - **Six-asset educational universe:** US Equities, International Equities, Treasury Bonds, T-Bills, Gold, and Real Estate REITs.
 - **Modern Portfolio Theory:** expected return, covariance-matrix volatility, Sharpe ratio, parametric Sortino ratio, and maximum drawdown utilities.
-- **Value-at-Risk:** 95% and 99% parametric VaR plus 95% and 99% historical VaR from the embedded illustrative annual series.
+- **Value-at-Risk:** 95% and 99% parametric VaR plus 95% and 99% historical VaR from 2005 to 2024 annual returns.
 - **Exact long-only frontier sweep:** target-return portfolios are solved by enumerating active zero-weight sets and checking KKT multipliers for the six-asset problem.
 - **Deterministic Monte Carlo:** 1,000 seeded correlated monthly paths over a 5-30 year horizon, with monthly contribution compounding, recurring fees, inflation-adjusted wealth, P10/P50/P90 percentiles, and goal-achievement probability.
+- **Fee comparison in real dollars:** low-fee and high-fee medians come from the same simulated paths as the wealth chart, in today's dollars.
+- **Held-out history test:** your allocation against a 60/40 portfolio and a small ridge regression model on 1992 to 2025 returns.
 - **Explainable decision assistant:** transparent concentration, risk-capacity, recurring-fee, short-horizon, and emergency-fund rules with evidence and plain-English explanations.
-- **Interactive dashboard:** auto-normalizing allocation sliders, four student/starter presets, SVG efficient-frontier and Monte Carlo fan charts, fee-drag comparison, keyboard-accessible controls, and JSON/Markdown report export.
+- **Interactive dashboard:** auto-normalizing allocation sliders, four student/starter presets, SVG efficient-frontier and Monte Carlo fan charts, fee comparison, keyboard-accessible controls, and JSON/Markdown report export.
 - **Offline-first:** no external scripts, fonts, images, CDNs, APIs, or package dependencies; includes a service worker and web app manifest when served over HTTP(S).
 
 ## Run locally
@@ -20,7 +24,8 @@
 No install or build step is required. Because the app uses browser ES modules, serve the directory with any static file server:
 
 ```bash
-cd devpost-ai-in-finance-quantscout
+git clone https://github.com/draarivpatel-ui/quantscout.git
+cd quantscout
 python3 -m http.server 8000
 ```
 
@@ -31,10 +36,10 @@ Then open `http://localhost:8000` in a browser. After the first successful load 
 Requires a Node.js runtime with `node:test` support:
 
 ```bash
-node --test
+npm test
 ```
 
-The suite contains 103 tests covering covariance and variance math, portfolio ratios, normal-distribution utilities, parametric and historical VaR, maximum drawdown, exact frontier feasibility, seeded Monte Carlo reproducibility, inflation adjustment, contribution compounding, fee drag, and decision-assistant rules.
+The suite contains 125 tests covering covariance and variance math, portfolio ratios, normal-distribution utilities, parametric and historical VaR, maximum drawdown, exact frontier feasibility, seeded Monte Carlo reproducibility, inflation adjustment, contribution compounding, fee drag in real dollars, cited data, the no-lookahead backtest, and decision-assistant rules.
 
 ## Project structure
 
@@ -46,18 +51,66 @@ The suite contains 103 tests covering covariance and variance math, portfolio ra
 │   ├── app.js              # UI state, SVG rendering, exports, service-worker registration
 │   └── quant.js            # Dependency-free quantitative finance engine
 ├── tests/
-│   └── quant.test.mjs      # 103 node:test validation tests
+│   └── quant.test.mjs      # 125 node:test validation tests
 ├── sw.js                   # Offline cache service worker
 ├── manifest.webmanifest    # Installable app metadata
 ├── icon.svg                # Local vector icon
 ├── package.json            # Metadata and test script; zero dependencies
+├── LICENSE                 # MIT
 └── .nojekyll               # GitHub Pages passthrough marker
 ```
 
+## Data source
+
+Annual returns for US stocks, Treasury bonds, T-bills and gold are copied from one public table:
+
+> Aswath Damodaran, NYU Stern School of Business, [Historical Returns on Stocks, Bonds and Bills](https://pages.stern.nyu.edu/~adamodar/New_Home_Page/datafile/histretSP.html), read on December 19, 2026.
+
+The columns used are "S&P 500 (includes dividends)", "US T. Bond (10-year)", "3-month T.Bill" and "Gold". The tests check that each series compounds to the ending value printed in the table. One entry does not agree with itself in the source. For Treasury bonds in 2025 the return column says 7.80%, but the value column implies 8.29%. QuantScout uses the return column.
+
+That table has no international stock or REIT series. The app's 2005 to 2024 values for those two are illustrative and have no cited source. They affect only the historical VaR and drawdown figures.
+
+### Why the app assumes 7.2% for US stocks
+
+In the cited table, US stocks averaged 11.9% a year from 1928 to 2025, which is 10.0% compounded. QuantScout assumes 7.2% for the future on purpose. One country's unusually good century is not a promise, and a lower number makes a savings plan less likely to fall short. It is a cautious choice made by hand, not a forecast or a fitted value.
+
+## Held-out history test
+
+Three portfolios are compared on the 34 years from 1992 to 2025. Returns are nominal, rebalanced once a year, before fees, taxes and trading costs.
+
+| Portfolio | Yearly return | Volatility | Sharpe | Max drawdown | Worst year |
+|---|---:|---:|---:|---:|---:|
+| QuantScout default allocation | 8.66% | 10.1% | 0.66 | 15.9% | -15.9% |
+| 60/40 portfolio | 8.67% | 10.5% | 0.64 | 18.0% | -18.0% |
+| Ridge model | 8.32% | 11.5% | 0.58 | 15.0% | -15.0% |
+
+- **QuantScout's default allocation** roughly tied 60/40. It trailed by 0.01 percentage points a year with slightly less risk.
+- **The ridge model lost.** It had the lowest return, the highest volatility and the lowest Sharpe ratio, though also the smallest drawdown. Its typical forecast error was barely better than using the past average, 15.2% against 15.4%.
+
+How it works:
+
+- **60/40** is 60% S&P 500 and 40% 10-year Treasury bonds.
+- **QuantScout's allocation** is the Balanced Builder preset. The S&P 500 stands in for international stocks and REITs, so it is tested as 58% stocks, 24% bonds, 10% T-bills and 8% gold. The app reruns the test for any allocation you set.
+- **The ridge model** is refitted every year on earlier years only, starting in 1972, the first full year after the dollar's link to gold ended. It forecasts each asset from last year's return and an exponentially weighted average with a 5-year half-life. Forecast return above T-bills, divided by exponentially weighted variance, sets the weights, with a 60% cap per asset.
+
+Limits:
+
+- The ridge settings were fixed before the first run and were not tuned on these results.
+- QuantScout's allocation was chosen knowing this history, so only the ridge model is a true forecast test.
+- Thirty-four yearly returns are a small sample, so gaps this small mean little. Annual data also hides drawdowns within a year.
+
 ## Methodology notes
 
-Portfolio expected return is `w′μ`; portfolio variance is `w′Σw`. Parametric VaR is `z_cσ − μ`. Historical VaR is the interpolated lower-tail quantile of the embedded illustrative annual observations. The frontier is the efficient segment above the long-only global minimum-variance portfolio.
+Portfolio expected return is `w′μ`; portfolio variance is `w′Σw`. Parametric VaR is `z_cσ − μ`. Historical VaR is the interpolated lower-tail quantile of the 2005 to 2024 annual observations. The frontier is the efficient segment above the long-only global minimum-variance portfolio.
 
 Monte Carlo asset shocks are correlated through a Cholesky factorization of the monthly-scaled covariance matrix. Monthly mean returns are converted from effective annual assumptions. Results are reported in today's dollars: nominal wealth is deflated by the inflation assumption, and default monthly contributions are inflation-indexed so they represent constant real contributions.
 
-AI coding tools assisted with development and testing.
+The fee card replays the same random shocks at 0.03% and 1.20% fees and reports both medians in today's dollars. When the chart uses the 0.03% fee, its median and the card's low-fee value are the same number.
+
+## AI disclosure
+
+AI coding tools helped write this project's code, tests and text. The app itself calls no AI service. Its only learned model is the ridge regression described above.
+
+## License
+
+[MIT](LICENSE)

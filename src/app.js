@@ -1,13 +1,16 @@
 import {
   ASSET_CLASSES,
+  BACKTEST_SETTINGS,
+  DATA_SOURCE,
   EDUCATIONAL_DISCLAIMER,
   HISTORICAL_YEARS,
   LOW_INDEX_FEE_RATE,
   HIGH_ACTIVE_FEE_RATE,
   analyzeDecisionProfile,
   buildCovarianceMatrix,
-  compareFeeDrag,
+  citedReturnSummary,
   efficientFrontier,
+  feeDragFromSimulation,
   historicalPortfolioReturns,
   historicalValueAtRisk,
   maxDrawdown,
@@ -16,6 +19,8 @@ import {
   parametricValueAtRisk,
   portfolioExpectedReturn,
   portfolioVolatility,
+  runHeldOutBacktest,
+  runRidgeWalkForward,
   sharpeRatio,
   simulateMonteCarlo,
 } from './quant.js';
@@ -144,6 +149,8 @@ const elements = {
   monteCarloChart: document.querySelector('#monteCarloChart'),
   monteCarloSummary: document.querySelector('#monteCarloSummary'),
   feeComparison: document.querySelector('#feeComparison'),
+  backtestResults: document.querySelector('#backtestResults'),
+  assumptionNote: document.querySelector('#assumptionNote'),
   assistantSummary: document.querySelector('#assistantSummary'),
   insightList: document.querySelector('#insightList'),
   exportJson: document.querySelector('#exportJson'),
@@ -164,6 +171,7 @@ const scenarioInputIds = [
 
 const covariance = buildCovarianceMatrix();
 const frontier = efficientFrontier({ points: 64 });
+const ridgeWalkForward = runRidgeWalkForward();
 const allocationControls = new Map();
 
 const currencyFormatter = new Intl.NumberFormat('en-US', {
@@ -194,12 +202,12 @@ function formatPreciseCurrency(value) {
 }
 
 function formatPercent(value, digits = 1) {
-  if (!Number.isFinite(value)) return '—';
+  if (!Number.isFinite(value)) return 'n/a';
   return `${(value * 100).toFixed(digits)}%`;
 }
 
 function formatRatio(value) {
-  if (!Number.isFinite(value)) return '—';
+  if (!Number.isFinite(value)) return 'n/a';
   return value.toFixed(2);
 }
 
@@ -418,6 +426,7 @@ function computeScenario() {
     goalAmount: inputs.goalAmount,
     annualFeeRate: inputs.feeRate,
     inflateContributions: true,
+    comparisonFeeRates: [LOW_INDEX_FEE_RATE, HIGH_ACTIVE_FEE_RATE],
   });
   let historicalWealth = 1;
   const historicalWealthSeries = [historicalWealth];
@@ -426,14 +435,8 @@ function computeScenario() {
     historicalWealthSeries.push(historicalWealth);
   }
   const historicalMaxDrawdown = maxDrawdown(historicalWealthSeries).maxDrawdown;
-  const feeComparison = compareFeeDrag({
-    initialWealth: inputs.initialWealth,
-    monthlyContribution: inputs.monthlyContribution,
-    annualReturn: expectedReturn,
-    years: inputs.horizonYears,
-    lowFeeRate: LOW_INDEX_FEE_RATE,
-    highFeeRate: HIGH_ACTIVE_FEE_RATE,
-  });
+  const feeComparison = feeDragFromSimulation(monteCarlo);
+  const backtest = runHeldOutBacktest(weights, ridgeWalkForward);
   const decision = analyzeDecisionProfile({
     allocation: weights,
     horizonYears: inputs.horizonYears,
@@ -457,6 +460,7 @@ function computeScenario() {
     valueAtRisk,
     monteCarlo,
     feeComparison,
+    backtest,
     decision,
   };
 }
@@ -580,7 +584,7 @@ function renderMonteCarloChart(scenario) {
       <line class="chart-axis" x1="${margin.left}" x2="${width - margin.right}" y1="${height - margin.bottom}" y2="${height - margin.bottom}"></line>
       <line class="chart-axis" x1="${margin.left}" x2="${margin.left}" y1="${margin.top}" y2="${height - margin.bottom}"></line>
       <text class="chart-axis-label" x="${margin.left + innerWidth / 2}" y="${height - 14}" text-anchor="middle">Years</text>
-      <text class="chart-axis-label" transform="rotate(-90 18 ${margin.top + innerHeight / 2})" x="18" y="${margin.top + innerHeight / 2}" text-anchor="middle">Real wealth</text>
+      <text class="chart-axis-label" transform="rotate(-90 18 ${margin.top + innerHeight / 2})" x="18" y="${margin.top + innerHeight / 2}" text-anchor="middle">Wealth in today's dollars</text>
       <path class="fan-band" d="${bandPath}"></path>
       <path class="fan-outer" d="${svgPointPath(p10Points, xScale, yScale)}"></path>
       <path class="fan-outer" d="${svgPointPath(p90Points, xScale, yScale)}"></path>
@@ -601,39 +605,143 @@ function renderMonteCarloChart(scenario) {
 
 function renderFeeComparison(scenario) {
   const comparison = scenario.feeComparison;
-  const feeScale = Math.max(comparison.lowFeeFutureValue, comparison.highFeeFutureValue, 1);
-  const lowWidth = Math.max(0, (comparison.lowFeeFutureValue / feeScale) * 100);
-  const highWidth = Math.max(0, (comparison.highFeeFutureValue / feeScale) * 100);
+  const feeScale = Math.max(comparison.lowFeeMedian, comparison.highFeeMedian, 1);
+  const lowWidth = Math.max(0, (comparison.lowFeeMedian / feeScale) * 100);
+  const highWidth = Math.max(0, (comparison.highFeeMedian / feeScale) * 100);
+  const chartNote = scenario.inputs.feeRate === comparison.lowFeeRate
+    ? 'The low-fee value is the median in the wealth chart.'
+    : scenario.inputs.feeRate === comparison.highFeeRate
+      ? 'The high-fee value is the median in the wealth chart.'
+      : `The wealth chart uses your selected ${formatPercent(scenario.inputs.feeRate, 2)} fee, so its median of ${formatCurrency(scenario.monteCarlo.final.p50)} falls between these two.`;
   elements.feeComparison.innerHTML = `
     <div class="fee-total-grid">
       <div class="fee-total">
-        <span>Low-fee outcome</span>
-        <strong>${formatCurrency(comparison.lowFeeFutureValue)}</strong>
+        <span>Low-fee median</span>
+        <strong>${formatCurrency(comparison.lowFeeMedian)}</strong>
         <small>${formatPercent(comparison.lowFeeRate, 2)} annual fee</small>
       </div>
       <div class="fee-total">
-        <span>High-fee outcome</span>
-        <strong>${formatCurrency(comparison.highFeeFutureValue)}</strong>
+        <span>High-fee median</span>
+        <strong>${formatCurrency(comparison.highFeeMedian)}</strong>
         <small>${formatPercent(comparison.highFeeRate, 2)} annual fee</small>
       </div>
       <div class="fee-total">
         <span>Compounded drag</span>
         <strong>${formatCurrency(comparison.feeDrag)}</strong>
-        <small>${formatPercent(comparison.percentOfLowFeeOutcomeConsumed, 1)} of low-fee outcome</small>
+        <small>${formatPercent(comparison.percentOfLowFeeOutcomeConsumed, 1)} of low-fee median</small>
       </div>
     </div>
     <div class="fee-bar-row">
-      <div class="fee-bar-label"><span>0.03% index fund</span><span>${formatCurrency(comparison.lowFeeFutureValue)}</span></div>
+      <div class="fee-bar-label"><span>0.03% index fund</span><span>${formatCurrency(comparison.lowFeeMedian)}</span></div>
       <div class="fee-bar-track" aria-hidden="true"><div class="fee-bar-fill" style="width:${lowWidth}%"></div></div>
     </div>
     <div class="fee-bar-row">
-      <div class="fee-bar-label"><span>1.20% high-fee fund</span><span>${formatCurrency(comparison.highFeeFutureValue)}</span></div>
+      <div class="fee-bar-label"><span>1.20% high-fee fund</span><span>${formatCurrency(comparison.highFeeMedian)}</span></div>
       <div class="fee-bar-track" aria-hidden="true"><div class="fee-bar-fill high-fee" style="width:${highWidth}%"></div></div>
     </div>
     <p class="fee-explanation">
-      Same contributions and gross return assumption; only the recurring fee changes. The gap compounds because money lost to fees is also absent from every future year of growth.
+      All amounts are in today's dollars, after ${formatPercent(scenario.inputs.inflationRate, 1)} inflation. Both medians come from the same ${MONTE_CARLO_PATHS.toLocaleString()} seeded paths, and only the recurring fee changes. ${chartNote} The gap compounds because money lost to fees is also absent from every future year of growth.
     </p>
   `;
+}
+
+function backtestRows(backtest) {
+  return [
+    { name: 'QuantScout allocation', key: 'quantscout', metrics: backtest.quantScout },
+    { name: '60/40 portfolio', key: 'sixty-forty', metrics: backtest.sixtyForty },
+    { name: 'Ridge model', key: 'ridge', metrics: backtest.ridge },
+  ];
+}
+
+// States the result as computed, whichever way it falls.
+function describeAgainstSixtyForty(name, metrics, benchmark) {
+  const returnGap = (metrics.compoundReturn - benchmark.compoundReturn) * 100;
+  const sharpeGap = metrics.sharpe - benchmark.sharpe;
+  const returnText = Math.abs(returnGap) < 0.005
+    ? 'matched 60/40 on yearly return'
+    : `${returnGap > 0 ? 'beat' : 'trailed'} 60/40 by ${Math.abs(returnGap).toFixed(2)} percentage points a year`;
+  const sharpeText = Math.abs(sharpeGap) < 0.005
+    ? 'had the same Sharpe ratio'
+    : `had a ${sharpeGap > 0 ? 'higher' : 'lower'} Sharpe ratio (${formatRatio(metrics.sharpe)} against ${formatRatio(benchmark.sharpe)})`;
+  return `${name} ${returnText} and ${sharpeText}.`;
+}
+
+function backtestSummary(backtest) {
+  const { ridgeRmse, historicalMeanRmse } = backtest.forecast;
+  const comparison = ridgeRmse < historicalMeanRmse ? 'smaller' : 'larger';
+  return [
+    describeAgainstSixtyForty("QuantScout's allocation", backtest.quantScout, backtest.sixtyForty),
+    describeAgainstSixtyForty('The ridge model', backtest.ridge, backtest.sixtyForty),
+    `The ridge model's typical forecast error was ${formatPercent(ridgeRmse, 1)}, ${comparison} than the ${formatPercent(historicalMeanRmse, 1)} from simply using the past average.`,
+  ].join(' ');
+}
+
+function renderBacktest(backtest) {
+  const rows = backtestRows(backtest);
+  const compact = elements.backtestResults.clientWidth < 560;
+  const width = compact ? 400 : 1080;
+  const height = compact ? 300 : 360;
+  const margin = { top: 20, right: 24, bottom: 48, left: compact ? 44 : 64 };
+  const innerWidth = width - margin.left - margin.right;
+  const innerHeight = height - margin.top - margin.bottom;
+  const highest = Math.max(...rows.flatMap((row) => row.metrics.wealth));
+  const tickStep = [1, 2, 5, 10, 20, 50].find((step) => step * 5 >= highest) ?? 100;
+  const maxY = Math.ceil(highest / tickStep) * tickStep;
+  const xScale = (index) => margin.left + (index / backtest.yearCount) * innerWidth;
+  const yScale = (value) => margin.top + innerHeight - (value / maxY) * innerHeight;
+  const yearTicks = [0, 0.25, 0.5, 0.75, 1].map((share) => Math.round(share * backtest.yearCount));
+  const mix = backtest.mappedAllocation;
+
+  elements.backtestResults.innerHTML = `
+    <div class="backtest-table-wrap" tabindex="0" role="region" aria-label="Held-out results table">
+      <table class="backtest-table">
+        <thead>
+          <tr><th scope="col">Portfolio</th><th scope="col">Yearly return</th><th scope="col">Volatility</th><th scope="col">Sharpe</th><th scope="col">Max drawdown</th><th scope="col">Worst year</th><th scope="col">$1 grew to</th></tr>
+        </thead>
+        <tbody>
+          ${rows.map(({ name, key, metrics }) => `
+            <tr>
+              <th scope="row"><span class="backtest-key ${key}" aria-hidden="true"></span>${name}</th>
+              <td>${formatPercent(metrics.compoundReturn, 2)}</td>
+              <td>${formatPercent(metrics.volatility, 1)}</td>
+              <td>${formatRatio(metrics.sharpe)}</td>
+              <td>${formatPercent(metrics.maxDrawdown, 1)}</td>
+              <td>${formatPercent(metrics.worstYear, 1)}</td>
+              <td>${formatPreciseCurrency(metrics.growthOfOneDollar)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+    <div class="chart-frame">
+      <svg viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="backtestSvgTitle backtestSvgDesc">
+        <title id="backtestSvgTitle">Growth of one dollar in the held-out years</title>
+        <desc id="backtestSvgDesc">Nominal growth of one dollar from the start of ${backtest.firstYear} to the end of ${backtest.lastYear} for the three portfolios in the table.</desc>
+        ${chartTicks(0, maxY, maxY / tickStep + 1).map((tick) => `
+          <line class="chart-grid-line" x1="${margin.left}" x2="${width - margin.right}" y1="${yScale(tick)}" y2="${yScale(tick)}"></line>
+          <text class="chart-tick-label" x="${margin.left - 10}" y="${yScale(tick) + 4}" text-anchor="end">$${tick.toFixed(0)}</text>
+        `).join('')}
+        ${yearTicks.map((tick) => `
+          <text class="chart-tick-label" x="${xScale(tick)}" y="${height - margin.bottom + 24}" text-anchor="${tick === backtest.yearCount ? 'end' : 'middle'}">${backtest.firstYear - 1 + tick}</text>
+        `).join('')}
+        <text class="chart-axis-label" x="${margin.left + innerWidth / 2}" y="${height - 6}" text-anchor="middle">End of year</text>
+        ${rows.map(({ key, metrics }) => `
+          <path class="backtest-line ${key}" d="${svgPointPath(metrics.wealth.map((y, x) => ({ x, y })), xScale, yScale)}"></path>
+        `).join('')}
+      </svg>
+    </div>
+    <p class="chart-caption">${backtestSummary(backtest)}</p>
+    <p class="chart-caption">
+      Nominal returns for ${backtest.firstYear} to ${backtest.lastYear}, rebalanced once a year, before fees, taxes and trading costs. The source table has no international stock or REIT series, so the S&amp;P 500 stands in for both. Your allocation is tested as ${formatPercent(mix.usEquities, 0)} stocks, ${formatPercent(mix.treasuryBonds, 0)} Treasury bonds, ${formatPercent(mix.treasuryBills, 0)} T-bills and ${formatPercent(mix.gold, 0)} gold. It was chosen knowing this history, so only the ridge model is a true forecast test.
+    </p>
+  `;
+}
+
+function renderAssumptionNote() {
+  const stocks = ASSET_CLASSES.find((asset) => asset.id === 'usEquities');
+  const longRun = citedReturnSummary('usEquities');
+  elements.assumptionNote.textContent =
+    `US stocks averaged ${formatPercent(longRun.arithmeticMean, 1)} a year from ${longRun.firstYear} to ${longRun.lastYear}, or ${formatPercent(longRun.compoundReturn, 1)} compounded. The app assumes ${formatPercent(stocks.expectedReturn, 1)} for the future on purpose. One country's unusually good century is not a promise, and a lower number makes a savings plan less likely to fall short. It is a cautious choice, not a forecast or a fitted value.`;
 }
 
 function formatEvidenceValue(key, value) {
@@ -695,7 +803,7 @@ function roundMetric(value, digits = 6) {
 
 function buildReport(scenario) {
   return {
-    schema: 'quantscout-report/v1',
+    schema: 'quantscout-report/v2',
     generatedAt: new Date().toISOString(),
     disclaimer: EDUCATIONAL_DISCLAIMER,
     inputs: scenario.inputs,
@@ -745,11 +853,28 @@ function buildReport(scenario) {
         Number.isFinite(value) ? roundMetric(value, 4) : value,
       ]),
     ),
+    heldOutBacktest: {
+      years: `${scenario.backtest.firstYear}-${scenario.backtest.lastYear}`,
+      basis: scenario.backtest.basis,
+      testedAllocation: scenario.backtest.mappedAllocation,
+      modelSettings: BACKTEST_SETTINGS,
+      results: Object.fromEntries(backtestRows(scenario.backtest).map(({ name, metrics }) => [
+        name,
+        Object.fromEntries(
+          Object.entries(metrics)
+            .filter(([key]) => key !== 'wealth')
+            .map(([key, value]) => [key, roundMetric(value)]),
+        ),
+      ])),
+      forecast: scenario.backtest.forecast,
+      summary: backtestSummary(scenario.backtest),
+    },
     decisionAssistant: scenario.decision,
     methodology: {
       frontier: 'long-only exact active-set KKT target-return sweep',
       monteCarlo: 'seeded correlated monthly normal returns with inflation-deflated wealth',
-      historicalWindow: `${HISTORICAL_YEARS[0]}-${HISTORICAL_YEARS[HISTORICAL_YEARS.length - 1]} illustrative annual observations`,
+      historicalWindow: `${HISTORICAL_YEARS[0]}-${HISTORICAL_YEARS[HISTORICAL_YEARS.length - 1]} annual observations; international equities and REITs are illustrative`,
+      dataSource: DATA_SOURCE,
     },
   };
 }
@@ -766,7 +891,11 @@ function markdownReport(report) {
     .join('\n');
 
   const insights = report.decisionAssistant.insights
-    .map((insight) => `- **${insight.severity.toUpperCase()} — ${insight.title}**: ${insight.explanation} _Next step:_ ${insight.action}`)
+    .map((insight) => `- **${insight.severity.toUpperCase()}: ${insight.title}**: ${insight.explanation} _Next step:_ ${insight.action}`)
+    .join('\n');
+
+  const backtestTable = Object.entries(report.heldOutBacktest.results)
+    .map(([name, metrics]) => `| ${name} | ${formatPercent(metrics.compoundReturn, 2)} | ${formatPercent(metrics.volatility, 1)} | ${formatRatio(metrics.sharpe)} | ${formatPercent(metrics.maxDrawdown, 1)} |`)
     .join('\n');
 
   return `# QuantScout Decision Report
@@ -813,11 +942,21 @@ ${percentileRows}
 
 Final goal probability: **${report.monteCarlo.final.goalProbability === null ? 'not applicable' : formatPercent(report.monteCarlo.final.goalProbability, 0)}**
 
-## Fee drag
+## Fee drag, median outcomes in today's dollars
 
-- 0.03% fee outcome: **${formatCurrency(report.feeComparison.lowFeeFutureValue)}**
-- 1.20% fee outcome: **${formatCurrency(report.feeComparison.highFeeFutureValue)}**
+- 0.03% fee median: **${formatCurrency(report.feeComparison.lowFeeMedian)}**
+- 1.20% fee median: **${formatCurrency(report.feeComparison.highFeeMedian)}**
 - Compounded difference: **${formatCurrency(report.feeComparison.feeDrag)}**
+
+## Held-out history test, ${report.heldOutBacktest.years}
+
+| Portfolio | Yearly return | Volatility | Sharpe | Max drawdown |
+|---|---:|---:|---:|---:|
+${backtestTable}
+
+${report.heldOutBacktest.summary}
+
+Basis: ${report.heldOutBacktest.basis}. The S&P 500 stands in for international stocks and REITs.
 
 ## Decision assistant findings
 
@@ -826,6 +965,8 @@ ${insights}
 ## Methodology
 
 ${report.methodology.frontier}; ${report.methodology.monteCarlo}; historical VaR uses ${report.methodology.historicalWindow}.
+
+Data source: ${DATA_SOURCE.author}, ${DATA_SOURCE.title}, ${DATA_SOURCE.url}
 `;
 }
 
@@ -850,6 +991,7 @@ function render() {
   renderFrontierChart(scenario);
   renderMonteCarloChart(scenario);
   renderFeeComparison(scenario);
+  renderBacktest(scenario.backtest);
   renderDecisionAssistant(scenario.decision);
   elements.riskToleranceOutput.textContent = `${scenario.inputs.riskTolerance} / 10 · ${riskToleranceLabel(scenario.inputs.riskTolerance)}`;
   state.latestReport = buildReport(scenario);
@@ -939,6 +1081,7 @@ function registerServiceWorker() {
 
 buildPresetButtons();
 buildAllocationControls();
+renderAssumptionNote();
 initializeTheme();
 initializeEvents();
 registerServiceWorker();
