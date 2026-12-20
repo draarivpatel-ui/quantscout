@@ -1,10 +1,11 @@
 const CACHE_PREFIX = 'quantscout-offline-';
-const CACHE_NAME = `${CACHE_PREFIX}v2`;
+const CACHE_NAME = `${CACHE_PREFIX}v3`;
 const CORE_ASSETS = [
   './',
   'index.html',
   'styles.css',
   'src/app.js',
+  'src/monte-carlo-async.js',
   'src/quant.js',
   'manifest.webmanifest',
   'icon.svg',

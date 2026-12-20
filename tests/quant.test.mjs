@@ -20,6 +20,7 @@ import {
   choleskyDecomposition,
   citedReturnSummary,
   compareFeeDrag,
+  createMonteCarloSimulation,
   createSeededRandom,
   dot,
   efficientFrontier,
@@ -47,6 +48,7 @@ import {
   simulateMonteCarlo,
   solveLinearSystem,
 } from '../src/quant.js';
+import { runMonteCarloSimulationBatches } from '../src/monte-carlo-async.js';
 
 function approximately(actual, expected, tolerance = 1e-9, message) {
   assert.ok(
@@ -503,6 +505,50 @@ test('fixed nominal contributions lose purchasing power under inflation adjustme
 test('Monte Carlo string seeds are deterministic', () => {
   const options = { years: 5, paths: 20, seed: 'devpost-education' };
   assert.deepEqual(simulateMonteCarlo(options).final, simulateMonteCarlo(options).final);
+});
+
+test('time-sliced Monte Carlo output is bit-exact with the synchronous simulation', async () => {
+  const options = {
+    weights: { usEquities: 0.55, internationalEquities: 0.15, treasuryBonds: 0.2, treasuryBills: 0.1 },
+    initialWealth: 7500,
+    monthlyContribution: 175,
+    years: 7,
+    paths: 120,
+    seed: 20270110,
+    inflationRate: 0.031,
+    goalAmount: 22000,
+    annualFeeRate: 0.0003,
+    comparisonFeeRates: [0.0003, 0.012],
+  };
+  const expected = simulateMonteCarlo(options);
+  const incremental = createMonteCarloSimulation(options);
+  const actual = await runMonteCarloSimulationBatches(incremental, {
+    maxStepsPerBatch: 3,
+    timeBudgetMs: 0,
+    yieldControl: async () => {},
+  });
+  assert.deepEqual(actual, expected);
+});
+
+test('stale time-sliced Monte Carlo run stops at cancellation before completing', async () => {
+  const controller = new AbortController();
+  const simulation = createMonteCarloSimulation({ years: 5, paths: 80, seed: 9 });
+  let yieldCount = 0;
+  await assert.rejects(
+    runMonteCarloSimulationBatches(simulation, {
+      signal: controller.signal,
+      maxStepsPerBatch: 1,
+      timeBudgetMs: 1000,
+      yieldControl: async () => {
+        yieldCount += 1;
+        if (yieldCount === 2) controller.abort();
+      },
+    }),
+    (error) => error?.name === 'AbortError',
+  );
+  assert.ok(simulation.completedPaths > 0);
+  assert.ok(simulation.completedPaths < 80);
+  assert.throws(() => simulation.result(), /not complete/);
 });
 
 test('Monte Carlo rejects horizons below five years', () => {

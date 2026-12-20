@@ -9,6 +9,7 @@ import {
   analyzeDecisionProfile,
   buildCovarianceMatrix,
   citedReturnSummary,
+  createMonteCarloSimulation,
   efficientFrontier,
   feeDragFromSimulation,
   historicalPortfolioReturns,
@@ -22,8 +23,8 @@ import {
   runHeldOutBacktest,
   runRidgeWalkForward,
   sharpeRatio,
-  simulateMonteCarlo,
 } from './quant.js';
+import { runMonteCarloSimulationBatches, yieldToMainThread } from './monte-carlo-async.js';
 
 const MONTE_CARLO_SEED = 20270110;
 const MONTE_CARLO_PATHS = 1000;
@@ -133,6 +134,8 @@ const state = {
   allocation: { ...DEFAULT_ALLOCATION },
   selectedPreset: 'balanced-builder',
   renderTimer: null,
+  renderController: null,
+  renderVersion: 0,
   latestReport: null,
 };
 
@@ -170,9 +173,8 @@ const scenarioInputIds = [
 ];
 
 const covariance = buildCovarianceMatrix();
-const frontier = efficientFrontier({ points: 64 });
-const ridgeWalkForward = runRidgeWalkForward();
 const allocationControls = new Map();
+let scenarioStaticsPromise = null;
 
 const currencyFormatter = new Intl.NumberFormat('en-US', {
   style: 'currency',
@@ -401,7 +403,21 @@ function riskToleranceLabel(score) {
   return 'aggressive growth';
 }
 
-function computeScenario() {
+function loadScenarioStatics() {
+  if (!scenarioStaticsPromise) {
+    scenarioStaticsPromise = (async () => {
+      await yieldToMainThread();
+      const frontier = efficientFrontier({ points: 64 });
+      await yieldToMainThread();
+      const ridgeWalkForward = runRidgeWalkForward();
+      return { frontier, ridgeWalkForward };
+    })();
+  }
+  return scenarioStaticsPromise;
+}
+
+async function computeScenario(signal) {
+  const { frontier, ridgeWalkForward } = await loadScenarioStatics();
   const inputs = readInputs();
   const weights = normalizeWeights(weightArray());
   const expectedReturn = portfolioExpectedReturn(weights);
@@ -415,7 +431,7 @@ function computeScenario() {
     historical95: historicalValueAtRisk(historicalReturns, 0.95),
     historical99: historicalValueAtRisk(historicalReturns, 0.99),
   };
-  const monteCarlo = simulateMonteCarlo({
+  const monteCarloSimulation = createMonteCarloSimulation({
     weights,
     initialWealth: inputs.initialWealth,
     monthlyContribution: inputs.monthlyContribution,
@@ -428,6 +444,7 @@ function computeScenario() {
     inflateContributions: true,
     comparisonFeeRates: [LOW_INDEX_FEE_RATE, HIGH_ACTIVE_FEE_RATE],
   });
+  const monteCarlo = await runMonteCarloSimulationBatches(monteCarloSimulation, { signal });
   let historicalWealth = 1;
   const historicalWealthSeries = [historicalWealth];
   for (const annualReturn of historicalReturns) {
@@ -462,6 +479,7 @@ function computeScenario() {
     feeComparison,
     backtest,
     decision,
+    frontier,
   };
 }
 
@@ -493,7 +511,7 @@ function renderFrontierChart(scenario) {
   const margin = { top: 28, right: 34, bottom: 58, left: 72 };
   const innerWidth = width - margin.left - margin.right;
   const innerHeight = height - margin.top - margin.bottom;
-  const frontierPoints = frontier.points.map((point) => ({
+  const frontierPoints = scenario.frontier.points.map((point) => ({
     x: point.volatility,
     y: point.expectedReturn,
     source: point,
@@ -983,24 +1001,42 @@ function downloadFile(filename, contents, mimeType) {
 }
 
 function render() {
+  state.renderController?.abort();
+  const controller = new AbortController();
+  const renderVersion = state.renderVersion + 1;
+  state.renderVersion = renderVersion;
+  state.renderController = controller;
+  state.latestReport = null;
   elements.calculationStatus.textContent = 'Calculating';
   sanitizeVisibleInputs();
-  const scenario = computeScenario();
   updateAllocationControls();
-  renderMetrics(scenario);
-  renderFrontierChart(scenario);
-  renderMonteCarloChart(scenario);
-  renderFeeComparison(scenario);
-  renderBacktest(scenario.backtest);
-  renderDecisionAssistant(scenario.decision);
-  elements.riskToleranceOutput.textContent = `${scenario.inputs.riskTolerance} / 10 · ${riskToleranceLabel(scenario.inputs.riskTolerance)}`;
-  state.latestReport = buildReport(scenario);
-  updatePresetPressedStates();
-  elements.calculationStatus.textContent = 'Updated';
+
+  computeScenario(controller.signal)
+    .then((scenario) => {
+      if (controller.signal.aborted || renderVersion !== state.renderVersion) return;
+      renderMetrics(scenario);
+      renderFrontierChart(scenario);
+      renderMonteCarloChart(scenario);
+      renderFeeComparison(scenario);
+      renderBacktest(scenario.backtest);
+      renderDecisionAssistant(scenario.decision);
+      elements.riskToleranceOutput.textContent = `${scenario.inputs.riskTolerance} / 10 · ${riskToleranceLabel(scenario.inputs.riskTolerance)}`;
+      state.latestReport = buildReport(scenario);
+      updatePresetPressedStates();
+      elements.calculationStatus.textContent = 'Updated';
+      if (state.renderController === controller) state.renderController = null;
+    })
+    .catch((error) => {
+      if (controller.signal.aborted || renderVersion !== state.renderVersion || error?.name === 'AbortError') return;
+      elements.calculationStatus.textContent = 'Calculation error';
+      console.error(error);
+      if (state.renderController === controller) state.renderController = null;
+    });
 }
 
 function scheduleRender(immediate = false) {
   window.clearTimeout(state.renderTimer);
+  state.renderController?.abort();
   elements.calculationStatus.textContent = 'Queued';
   state.renderTimer = window.setTimeout(render, immediate ? 0 : 90);
 }

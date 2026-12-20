@@ -905,7 +905,7 @@ function summarizeFiniteValues(values) {
  * comparisonFeeRates replays the same random shocks at other fee rates, so fee
  * outcomes share the chart's units, percentile method and market paths.
  */
-export function simulateMonteCarlo({
+export function createMonteCarloSimulation({
   weights = null,
   assets = ASSET_CLASSES,
   initialWealth = 10000,
@@ -955,8 +955,15 @@ export function simulateMonteCarlo({
   const finalRealWealths = [];
   const goalReachCountsByYear = Array(years + 1).fill(0);
   const comparisonFinals = comparisonFeeRates.map(() => []);
+  let completedPathCount = 0;
+  let finalResult = null;
+  const percentilesByYear = Array(years + 1);
+  const feeOutcomes = [];
+  let resultYear = 0;
+  let finalSummary = null;
+  let finalVariance = null;
 
-  for (let path = 0; path < paths; path += 1) {
+  function simulateOnePath() {
     let nominalWealth = initialWealth;
     const realSeries = [initialWealth];
     const comparisonWealth = comparisonFeeRates.map(() => initialWealth);
@@ -1003,52 +1010,112 @@ export function simulateMonteCarlo({
     comparisonWealth.forEach((wealth, index) => {
       comparisonFinals[index].push(wealth / finalInflationFactor);
     });
+    completedPathCount += 1;
   }
 
-  const percentilesByYear = Array.from({ length: years + 1 }, (_, year) => {
-    const values = annualRealPaths.map((series) => series[year]);
-    return {
-      year,
-      ...summarizeFiniteValues(values),
-      goalProbability: goalAmount > 0 ? goalReachCountsByYear[year] / paths : null,
-    };
-  });
+  function finalizeOneStep() {
+    if (resultYear <= years) {
+      const year = resultYear;
+      const values = annualRealPaths.map((series) => series[year]);
+      percentilesByYear[year] = {
+        year,
+        ...summarizeFiniteValues(values),
+        goalProbability: goalAmount > 0 ? goalReachCountsByYear[year] / paths : null,
+      };
+      resultYear += 1;
+      return;
+    }
 
-  const finalSummary = summarizeFiniteValues(finalRealWealths);
-  const variance =
-    finalRealWealths.reduce((sum, value) => sum + (value - finalSummary.mean) ** 2, 0) /
-    finalRealWealths.length;
+    if (finalSummary === null) {
+      finalSummary = summarizeFiniteValues(finalRealWealths);
+      return;
+    }
+
+    if (finalVariance === null) {
+      finalVariance =
+        finalRealWealths.reduce((sum, value) => sum + (value - finalSummary.mean) ** 2, 0) /
+        finalRealWealths.length;
+      return;
+    }
+
+    if (feeOutcomes.length < comparisonFeeRates.length) {
+      const index = feeOutcomes.length;
+      feeOutcomes.push({
+        annualFeeRate: comparisonFeeRates[index],
+        ...summarizeFiniteValues(comparisonFinals[index]),
+      });
+      return;
+    }
+
+    finalResult = {
+      seed: normalizeSeed(seed),
+      pathCount: paths,
+      months,
+      years,
+      currencyBasis: inflateContributions
+        ? REAL_DOLLAR_BASIS
+        : 'real-today-dollars-fixed-nominal-contributions',
+      percentilesByYear,
+      final: {
+        ...finalSummary,
+        standardDeviation: Math.sqrt(finalVariance),
+        goalProbability: goalAmount > 0 ? goalReachCountsByYear[years] / paths : null,
+      },
+      finalRealWealths,
+      feeOutcomes,
+      samplePaths: annualRealPaths.slice(0, 24),
+      assumptions: {
+        initialWealth,
+        monthlyContribution,
+        years,
+        inflationRate,
+        goalAmount,
+        annualFeeRate,
+        inflateContributions,
+      },
+    };
+  }
+
+  function stepOneUnit() {
+    if (completedPathCount < paths) {
+      simulateOnePath();
+      return;
+    }
+    finalizeOneStep();
+  }
 
   return {
-    seed: normalizeSeed(seed),
-    pathCount: paths,
-    months,
-    years,
-    currencyBasis: inflateContributions
-      ? REAL_DOLLAR_BASIS
-      : 'real-today-dollars-fixed-nominal-contributions',
-    percentilesByYear,
-    final: {
-      ...finalSummary,
-      standardDeviation: Math.sqrt(variance),
-      goalProbability: goalAmount > 0 ? goalReachCountsByYear[years] / paths : null,
+    get completedPaths() {
+      return completedPathCount;
     },
-    finalRealWealths,
-    feeOutcomes: comparisonFeeRates.map((rate, index) => ({
-      annualFeeRate: rate,
-      ...summarizeFiniteValues(comparisonFinals[index]),
-    })),
-    samplePaths: annualRealPaths.slice(0, 24),
-    assumptions: {
-      initialWealth,
-      monthlyContribution,
-      years,
-      inflationRate,
-      goalAmount,
-      annualFeeRate,
-      inflateContributions,
+    get done() {
+      return finalResult !== null;
+    },
+    step(workUnits = 1) {
+      if (!Number.isInteger(workUnits) || workUnits < 1) {
+        throw new RangeError('workUnits must be a positive integer');
+      }
+      if (finalResult) return true;
+      for (let count = 0; count < workUnits && !finalResult; count += 1) {
+        stepOneUnit();
+      }
+      return finalResult !== null;
+    },
+    result() {
+      if (!finalResult) {
+        throw new Error('Monte Carlo simulation is not complete');
+      }
+      return finalResult;
     },
   };
+}
+
+export function simulateMonteCarlo(options = {}) {
+  const simulation = createMonteCarloSimulation(options);
+  while (!simulation.done) {
+    simulation.step(Number.MAX_SAFE_INTEGER);
+  }
+  return simulation.result();
 }
 
 export function futureValueWithFee({

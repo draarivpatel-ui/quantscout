@@ -39,7 +39,7 @@ Requires a Node.js runtime with `node:test` support:
 npm test
 ```
 
-The suite contains 125 tests covering covariance and variance math, portfolio ratios, normal-distribution utilities, parametric and historical VaR, maximum drawdown, exact frontier feasibility, seeded Monte Carlo reproducibility, inflation adjustment, contribution compounding, fee drag in real dollars, cited data, the no-lookahead backtest, and decision-assistant rules.
+The suite contains 127 tests covering covariance and variance math, portfolio ratios, normal-distribution utilities, parametric and historical VaR, maximum drawdown, exact frontier feasibility, seeded Monte Carlo reproducibility, inflation adjustment, contribution compounding, fee drag in real dollars, cited data, the no-lookahead backtest, and decision-assistant rules.
 
 ## Project structure
 
@@ -49,9 +49,10 @@ The suite contains 125 tests covering covariance and variance math, portfolio ra
 ├── styles.css              # Responsive dark/light WCAG-conscious design system
 ├── src/
 │   ├── app.js              # UI state, SVG rendering, exports, service-worker registration
+│   ├── monte-carlo-async.js # Time-sliced cancellable Monte Carlo scheduler
 │   └── quant.js            # Dependency-free quantitative finance engine
 ├── tests/
-│   └── quant.test.mjs      # 125 node:test validation tests
+│   └── quant.test.mjs      # 127 node:test validation tests
 ├── sw.js                   # Offline cache service worker
 ├── manifest.webmanifest    # Installable app metadata
 ├── icon.svg                # Local vector icon
