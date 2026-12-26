@@ -41,7 +41,7 @@ npm test
 npm run check
 ```
 
-`npm test` runs the suite, which contains 140 tests covering covariance and variance math, portfolio ratios, normal-distribution utilities, parametric and historical VaR, maximum drawdown, exact frontier feasibility, seeded Monte Carlo reproducibility, the log-normal moment convention and its sampling-error verification, inflation adjustment, contribution compounding, fee drag in real dollars, cited data, the no-lookahead backtest with proportional transaction costs, first-paint pre-population, and decision-assistant rules. `npm run check` verifies JavaScript syntax, zero em or en dashes, zero absolute home paths, zero external runtime URL loads, and DOM ID parity between the scripts and the markup.
+`npm test` runs the suite, which contains 141 tests covering covariance and variance math, portfolio ratios, normal-distribution utilities, parametric and historical VaR, maximum drawdown, exact frontier feasibility, seeded Monte Carlo reproducibility, the log-normal moment convention and its sampling-error verification, inflation adjustment, contribution compounding, fee drag in real dollars, cited data, the no-lookahead backtest with proportional transaction costs, first-paint pre-population, and decision-assistant rules. `npm run check` verifies JavaScript syntax, zero em or en dashes, zero absolute home paths, zero external runtime URL loads, and DOM ID parity between the scripts and the markup.
 
 ## Project structure
 
@@ -54,7 +54,7 @@ npm run check
 │   ├── monte-carlo-async.js # Time-sliced cancellable Monte Carlo scheduler
 │   └── quant.js            # Dependency-free quantitative finance engine
 ├── tests/
-│   └── quant.test.mjs      # 140 node:test validation tests
+│   └── quant.test.mjs      # 141 node:test validation tests
 ├── scripts/
 │   └── check.mjs           # Static check: syntax, dashes, home paths, URLs, DOM IDs
 ├── sw.js                   # Offline cache service worker

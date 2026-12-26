@@ -9,6 +9,15 @@
     <link rel="icon" href="icon.svg" type="image/svg+xml">
     <link rel="manifest" href="manifest.webmanifest">
     <link rel="stylesheet" href="styles.css">
+    <script>
+      try {
+        var t = window.localStorage.getItem('quantscout-theme');
+        if (t !== 'light' && t !== 'dark') {
+          t = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        }
+        document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    </script>
     <script type="module" src="src/app.js"></script>
   </head>
   <body>
@@ -83,7 +92,7 @@
             <div>
               <h2 id="inputsTitle">Scenario inputs</h2>
             </div>
-            <span class="status-pill" id="calculationStatus">Ready</span>
+            <span class="status-pill" id="calculationStatus" role="status" aria-live="polite">Ready</span>
           </div>
 
           <div class="preset-group" aria-labelledby="presetTitle">

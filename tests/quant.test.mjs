@@ -1318,3 +1318,47 @@ test('pre-populated assistant summary matches the default decision profile', () 
   assert.ok(match, 'missing #assistantSummary in index.html');
   assert.equal(match[1], decision.summary);
 });
+
+test('WCAG 1.4.11 border contrast, live status role, and v5 navigation-only SW hold', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+
+  const rootBlock = /:root\s*\{([\s\S]*?)\}/.exec(css)[1];
+  const lightBlock = /html\[data-theme="light"\]\s*\{([\s\S]*?)\}/.exec(css)[1];
+  const parseRgba = (block, name) => {
+    const m = new RegExp(`${name}:\\s*rgba\\((\\d+),\\s*(\\d+),\\s*(\\d+),\\s*([0-9.]+)\\)`).exec(block);
+    assert.ok(m, `missing rgba token ${name}`);
+    return [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
+  };
+  const parseHex = (block, name) => {
+    const m = new RegExp(`${name}:\\s*#([0-9a-fA-F]{6})`).exec(block);
+    assert.ok(m, `missing hex token ${name}`);
+    return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+  };
+  const lum = (rgb) => {
+    const lin = rgb.map((v) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+  };
+  const ratio = (a, b) => {
+    const la = lum(a);
+    const lb = lum(b);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+  };
+  const blend = (rgba, bg) => [0, 1, 2].map((i) => rgba[i] * rgba[3] + bg[i] * (1 - rgba[3]));
+
+  for (const [label, block] of [['dark', rootBlock], ['light', lightBlock]]) {
+    const border = parseRgba(block, '--border-strong');
+    for (const bgToken of ['--bg', '--bg-elevated', '--surface-strong']) {
+      const bg = parseHex(block, bgToken);
+      const r = ratio(blend(border, bg), bg);
+      assert.ok(r >= 3.0, `${label} --border-strong vs ${bgToken} contrast ${r.toFixed(2)} < 3.0`);
+    }
+  }
+  assert.ok(/id="calculationStatus"[^>]*role="status"[^>]*aria-live="polite"/.test(html), 'status pill must expose polite status role');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v5`"), 'SW cache version bumped to v5');
+  assert.ok(sw.includes("event.request.mode === 'navigate'"), 'SW fallback restricted to navigations');
+});

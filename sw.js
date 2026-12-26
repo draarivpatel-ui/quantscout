@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'quantscout-offline-';
-const CACHE_NAME = `${CACHE_PREFIX}v4`;
+const CACHE_NAME = `${CACHE_PREFIX}v5`;
 const CORE_ASSETS = [
   './',
   'index.html',
@@ -35,14 +35,16 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    caches.match(event.request).then((cached) => {
+    caches.open(CACHE_NAME).then((cache) => cache.match(event.request).then((cached) => {
       if (cached) return cached;
       return fetch(event.request).then((response) => {
-        if (!response || !response.ok) return response;
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        if (response && response.ok && event.request.mode === 'navigate') {
+          cache.put(event.request, response.clone());
+        }
         return response;
-      });
-    }),
+      }).catch(() => (event.request.mode === 'navigate'
+        ? cache.match('index.html').then((fallback) => fallback || Response.error())
+        : Response.error()));
+    })),
   );
 });
