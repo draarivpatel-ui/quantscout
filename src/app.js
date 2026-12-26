@@ -20,6 +20,7 @@ import {
   parametricValueAtRisk,
   portfolioExpectedReturn,
   portfolioVolatility,
+  quantile,
   runHeldOutBacktest,
   runRidgeWalkForward,
   sharpeRatio,
@@ -158,6 +159,13 @@ const elements = {
   insightList: document.querySelector('#insightList'),
   exportJson: document.querySelector('#exportJson'),
   exportMarkdown: document.querySelector('#exportMarkdown'),
+  verdictSharpe: document.querySelector('#verdictSharpe'),
+  verdictExpectedReturn: document.querySelector('#verdictExpectedReturn'),
+  verdictRealReturn: document.querySelector('#verdictRealReturn'),
+  verdictVolatility: document.querySelector('#verdictVolatility'),
+  verdictSortino: document.querySelector('#verdictSortino'),
+  verdictMcMedian: document.querySelector('#verdictMcMedian'),
+  verdictMcP5: document.querySelector('#verdictMcP5'),
 };
 
 const scenarioInputIds = [
@@ -416,14 +424,17 @@ function loadScenarioStatics() {
   return scenarioStaticsPromise;
 }
 
-async function computeScenario(signal) {
-  const { frontier, ridgeWalkForward } = await loadScenarioStatics();
-  const inputs = readInputs();
-  const weights = normalizeWeights(weightArray());
+/**
+ * Every synchronous metric for the current inputs. Computed and painted
+ * before any async Monte Carlo chunk starts, so the first paint never shows
+ * placeholder values.
+ */
+function computeSyncScenario(inputs, weights) {
   const expectedReturn = portfolioExpectedReturn(weights);
   const volatility = portfolioVolatility(weights, covariance);
   const sharpe = sharpeRatio(expectedReturn, volatility);
   const sortino = parametricSortinoRatio(expectedReturn, volatility);
+  const realReturn = (1 + expectedReturn) / (1 + inputs.inflationRate) - 1;
   const historicalReturns = historicalPortfolioReturns(weights);
   const valueAtRisk = {
     parametric95: parametricValueAtRisk(expectedReturn, volatility, 0.95),
@@ -431,6 +442,41 @@ async function computeScenario(signal) {
     historical95: historicalValueAtRisk(historicalReturns, 0.95),
     historical99: historicalValueAtRisk(historicalReturns, 0.99),
   };
+  let historicalWealth = 1;
+  const historicalWealthSeries = [historicalWealth];
+  for (const annualReturn of historicalReturns) {
+    historicalWealth *= 1 + annualReturn;
+    historicalWealthSeries.push(historicalWealth);
+  }
+  const historicalMaxDrawdown = maxDrawdown(historicalWealthSeries).maxDrawdown;
+  const decision = analyzeDecisionProfile({
+    allocation: weights,
+    horizonYears: inputs.horizonYears,
+    riskTolerance: inputs.riskTolerance,
+    monthlyExpenses: inputs.monthlyExpenses,
+    cashSavings: inputs.cashSavings,
+    annualFeeRate: inputs.feeRate,
+    initialWealth: inputs.initialWealth,
+    monthlyContribution: inputs.monthlyContribution,
+  });
+  return {
+    inputs,
+    weights,
+    expectedReturn,
+    volatility,
+    sharpe,
+    sortino,
+    realReturn,
+    historicalReturns,
+    historicalMaxDrawdown,
+    valueAtRisk,
+    decision,
+  };
+}
+
+async function computeScenario(signal, sync) {
+  const { frontier, ridgeWalkForward } = await loadScenarioStatics();
+  const { inputs, weights } = sync;
   const monteCarloSimulation = createMonteCarloSimulation({
     weights,
     initialWealth: inputs.initialWealth,
@@ -445,42 +491,9 @@ async function computeScenario(signal) {
     comparisonFeeRates: [LOW_INDEX_FEE_RATE, HIGH_ACTIVE_FEE_RATE],
   });
   const monteCarlo = await runMonteCarloSimulationBatches(monteCarloSimulation, { signal });
-  let historicalWealth = 1;
-  const historicalWealthSeries = [historicalWealth];
-  for (const annualReturn of historicalReturns) {
-    historicalWealth *= 1 + annualReturn;
-    historicalWealthSeries.push(historicalWealth);
-  }
-  const historicalMaxDrawdown = maxDrawdown(historicalWealthSeries).maxDrawdown;
   const feeComparison = feeDragFromSimulation(monteCarlo);
   const backtest = runHeldOutBacktest(weights, ridgeWalkForward);
-  const decision = analyzeDecisionProfile({
-    allocation: weights,
-    horizonYears: inputs.horizonYears,
-    riskTolerance: inputs.riskTolerance,
-    monthlyExpenses: inputs.monthlyExpenses,
-    cashSavings: inputs.cashSavings,
-    annualFeeRate: inputs.feeRate,
-    initialWealth: inputs.initialWealth,
-    monthlyContribution: inputs.monthlyContribution,
-  });
-
-  return {
-    inputs,
-    weights,
-    expectedReturn,
-    volatility,
-    sharpe,
-    sortino,
-    historicalReturns,
-    historicalMaxDrawdown,
-    valueAtRisk,
-    monteCarlo,
-    feeComparison,
-    backtest,
-    decision,
-    frontier,
-  };
+  return { ...sync, monteCarlo, feeComparison, backtest, frontier };
 }
 
 function renderMetrics(scenario) {
@@ -493,6 +506,31 @@ function renderMetrics(scenario) {
   document.querySelector('#metricVar99').textContent = formatPercent(scenario.valueAtRisk.parametric99, 1);
   document.querySelector('#metricHistVar95').textContent = formatPercent(scenario.valueAtRisk.historical95, 1);
   document.querySelector('#metricHistVar99').textContent = formatPercent(scenario.valueAtRisk.historical99, 1);
+}
+
+function renderVerdictSync(sync) {
+  elements.verdictSharpe.textContent = formatRatio(sync.sharpe);
+  elements.verdictExpectedReturn.textContent = formatPercent(sync.expectedReturn, 2);
+  elements.verdictRealReturn.textContent =
+    `${formatPercent(sync.realReturn, 2)} real after ${formatPercent(sync.inputs.inflationRate, 1)} inflation`;
+  elements.verdictVolatility.textContent = formatPercent(sync.volatility, 2);
+  elements.verdictSortino.textContent = formatRatio(sync.sortino);
+}
+
+function renderVerdictMonteCarlo(scenario) {
+  elements.verdictMcMedian.textContent = formatCurrency(scenario.monteCarlo.final.p50);
+  elements.verdictMcP5.textContent = formatCurrency(
+    quantile(scenario.monteCarlo.finalRealWealths, 0.05),
+  );
+}
+
+/** Paint every synchronous result immediately, before any async work. */
+function paintSyncScenario(sync) {
+  renderMetrics(sync);
+  renderVerdictSync(sync);
+  renderDecisionAssistant(sync.decision);
+  elements.riskToleranceOutput.textContent =
+    `${sync.inputs.riskTolerance} / 10 · ${riskToleranceLabel(sync.inputs.riskTolerance)}`;
 }
 
 function svgPointPath(points, xScale, yScale) {
@@ -691,6 +729,7 @@ function backtestSummary(backtest) {
     describeAgainstSixtyForty("QuantScout's allocation", backtest.quantScout, backtest.sixtyForty),
     describeAgainstSixtyForty('The ridge model', backtest.ridge, backtest.sixtyForty),
     `The ridge model's typical forecast error was ${formatPercent(ridgeRmse, 1)}, ${comparison} than the ${formatPercent(historicalMeanRmse, 1)} from simply using the past average.`,
+    `Net of ${backtest.costBps} bps per one-way rebalance turnover, yearly returns are ${formatPercent(backtest.quantScout.netCompoundReturn, 2)} for QuantScout's allocation, ${formatPercent(backtest.sixtyForty.netCompoundReturn, 2)} for 60/40 and ${formatPercent(backtest.ridge.netCompoundReturn, 2)} for the ridge model.`,
   ].join(' ');
 }
 
@@ -714,17 +753,20 @@ function renderBacktest(backtest) {
     <div class="backtest-table-wrap" tabindex="0" role="region" aria-label="Held-out results table">
       <table class="backtest-table">
         <thead>
-          <tr><th scope="col">Portfolio</th><th scope="col">Yearly return</th><th scope="col">Volatility</th><th scope="col">Sharpe</th><th scope="col">Max drawdown</th><th scope="col">Worst year</th><th scope="col">$1 grew to</th></tr>
+          <tr><th scope="col">Portfolio</th><th scope="col">Yearly return</th><th scope="col">Net return</th><th scope="col">Volatility</th><th scope="col">Sharpe</th><th scope="col">Net Sharpe</th><th scope="col">Max drawdown</th><th scope="col">Worst year</th><th scope="col">Avg turnover</th><th scope="col">$1 grew to</th></tr>
         </thead>
         <tbody>
           ${rows.map(({ name, key, metrics }) => `
             <tr>
               <th scope="row"><span class="backtest-key ${key}" aria-hidden="true"></span>${name}</th>
               <td>${formatPercent(metrics.compoundReturn, 2)}</td>
+              <td>${formatPercent(metrics.netCompoundReturn, 2)}</td>
               <td>${formatPercent(metrics.volatility, 1)}</td>
               <td>${formatRatio(metrics.sharpe)}</td>
+              <td>${formatRatio(metrics.netSharpe)}</td>
               <td>${formatPercent(metrics.maxDrawdown, 1)}</td>
               <td>${formatPercent(metrics.worstYear, 1)}</td>
+              <td>${formatPercent(metrics.turnover, 1)}</td>
               <td>${formatPreciseCurrency(metrics.growthOfOneDollar)}</td>
             </tr>
           `).join('')}
@@ -750,7 +792,7 @@ function renderBacktest(backtest) {
     </div>
     <p class="chart-caption">${backtestSummary(backtest)}</p>
     <p class="chart-caption">
-      Nominal returns for ${backtest.firstYear} to ${backtest.lastYear}, rebalanced once a year, before fees, taxes and trading costs. The source table has no international stock or REIT series, so the S&amp;P 500 stands in for both. Your allocation is tested as ${formatPercent(mix.usEquities, 0)} stocks, ${formatPercent(mix.treasuryBonds, 0)} Treasury bonds, ${formatPercent(mix.treasuryBills, 0)} T-bills and ${formatPercent(mix.gold, 0)} gold. It was chosen knowing this history, so only the ridge model is a true forecast test.
+      Nominal returns for ${backtest.firstYear} to ${backtest.lastYear}; ${backtest.basis}. Average one-way turnover is ${formatPercent(backtest.quantScout.turnover, 1)} for your allocation, ${formatPercent(backtest.sixtyForty.turnover, 1)} for 60/40 and ${formatPercent(backtest.ridge.turnover, 1)} for the ridge model, and turnover uses only returns realized before each rebalance. The source table has no international stock or REIT series, so the S&amp;P 500 stands in for both. Your allocation is tested as ${formatPercent(mix.usEquities, 0)} stocks, ${formatPercent(mix.treasuryBonds, 0)} Treasury bonds, ${formatPercent(mix.treasuryBills, 0)} T-bills and ${formatPercent(mix.gold, 0)} gold. It was chosen knowing this history, so only the ridge model is a true forecast test.
     </p>
   `;
 }
@@ -834,6 +876,7 @@ function buildReport(scenario) {
     })),
     portfolioMetrics: {
       expectedReturn: roundMetric(scenario.expectedReturn),
+      realReturn: roundMetric(scenario.realReturn),
       volatility: roundMetric(scenario.volatility),
       sharpe: roundMetric(scenario.sharpe),
       sortino: roundMetric(scenario.sortino),
@@ -874,13 +917,14 @@ function buildReport(scenario) {
     heldOutBacktest: {
       years: `${scenario.backtest.firstYear}-${scenario.backtest.lastYear}`,
       basis: scenario.backtest.basis,
+      costBps: scenario.backtest.costBps,
       testedAllocation: scenario.backtest.mappedAllocation,
       modelSettings: BACKTEST_SETTINGS,
       results: Object.fromEntries(backtestRows(scenario.backtest).map(({ name, metrics }) => [
         name,
         Object.fromEntries(
           Object.entries(metrics)
-            .filter(([key]) => key !== 'wealth')
+            .filter(([, value]) => typeof value === 'number')
             .map(([key, value]) => [key, roundMetric(value)]),
         ),
       ])),
@@ -890,7 +934,7 @@ function buildReport(scenario) {
     decisionAssistant: scenario.decision,
     methodology: {
       frontier: 'long-only exact active-set KKT target-return sweep',
-      monteCarlo: 'seeded correlated monthly normal returns with inflation-deflated wealth',
+      monteCarlo: 'seeded correlated monthly log-normal returns with inflation-deflated wealth',
       historicalWindow: `${HISTORICAL_YEARS[0]}-${HISTORICAL_YEARS[HISTORICAL_YEARS.length - 1]} annual observations; international equities and REITs are illustrative`,
       dataSource: DATA_SOURCE,
     },
@@ -913,7 +957,7 @@ function markdownReport(report) {
     .join('\n');
 
   const backtestTable = Object.entries(report.heldOutBacktest.results)
-    .map(([name, metrics]) => `| ${name} | ${formatPercent(metrics.compoundReturn, 2)} | ${formatPercent(metrics.volatility, 1)} | ${formatRatio(metrics.sharpe)} | ${formatPercent(metrics.maxDrawdown, 1)} |`)
+    .map(([name, metrics]) => `| ${name} | ${formatPercent(metrics.compoundReturn, 2)} | ${formatPercent(metrics.netCompoundReturn, 2)} | ${formatPercent(metrics.volatility, 1)} | ${formatRatio(metrics.sharpe)} | ${formatRatio(metrics.netSharpe)} | ${formatPercent(metrics.maxDrawdown, 1)} | ${formatPercent(metrics.turnover, 1)} |`)
     .join('\n');
 
   return `# QuantScout Decision Report
@@ -943,6 +987,7 @@ ${allocationRows}
 | Metric | Value |
 |---|---:|
 | Expected return | ${formatPercent(report.portfolioMetrics.expectedReturn, 2)} |
+| Expected real return | ${formatPercent(report.portfolioMetrics.realReturn, 2)} |
 | Volatility | ${formatPercent(report.portfolioMetrics.volatility, 2)} |
 | Sharpe ratio | ${formatRatio(report.portfolioMetrics.sharpe)} |
 | Sortino ratio | ${formatRatio(report.portfolioMetrics.sortino)} |
@@ -968,8 +1013,8 @@ Final goal probability: **${report.monteCarlo.final.goalProbability === null ? '
 
 ## Held-out history test, ${report.heldOutBacktest.years}
 
-| Portfolio | Yearly return | Volatility | Sharpe | Max drawdown |
-|---|---:|---:|---:|---:|
+| Portfolio | Yearly return | Net return | Volatility | Sharpe | Net Sharpe | Max drawdown | Avg turnover |
+|---|---:|---:|---:|---:|---:|---:|---:|
 ${backtestTable}
 
 ${report.heldOutBacktest.summary}
@@ -1011,16 +1056,18 @@ function render() {
   sanitizeVisibleInputs();
   updateAllocationControls();
 
-  computeScenario(controller.signal)
+  // Synchronous metrics paint immediately, before any async Monte Carlo chunk.
+  const sync = computeSyncScenario(readInputs(), normalizeWeights(weightArray()));
+  paintSyncScenario(sync);
+
+  computeScenario(controller.signal, sync)
     .then((scenario) => {
       if (controller.signal.aborted || renderVersion !== state.renderVersion) return;
-      renderMetrics(scenario);
+      renderVerdictMonteCarlo(scenario);
       renderFrontierChart(scenario);
       renderMonteCarloChart(scenario);
       renderFeeComparison(scenario);
       renderBacktest(scenario.backtest);
-      renderDecisionAssistant(scenario.decision);
-      elements.riskToleranceOutput.textContent = `${scenario.inputs.riskTolerance} / 10 · ${riskToleranceLabel(scenario.inputs.riskTolerance)}`;
       state.latestReport = buildReport(scenario);
       updatePresetPressedStates();
       elements.calculationStatus.textContent = 'Updated';

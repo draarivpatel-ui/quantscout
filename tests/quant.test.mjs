@@ -8,6 +8,7 @@ import {
   CITED_RETURNS,
   CITED_YEARS,
   CORRELATION_MATRIX,
+  DEFAULT_BACKTEST_COST_BPS,
   HISTORICAL_RETURNS,
   HISTORICAL_YEARS,
   HIGH_ACTIVE_FEE_RATE,
@@ -32,8 +33,10 @@ import {
   maxDrawdown,
   minimumVariancePortfolio,
   minimumVariancePortfolioForTarget,
+  monteCarloAnnualLogMoments,
   normalCdf,
   normalizeWeights,
+  oneWayTurnover,
   parametricSortinoRatio,
   parametricValueAtRisk,
   portfolioExpectedReturn,
@@ -392,9 +395,9 @@ test('Monte Carlo deterministic seed reproduces exact percentile outcomes', () =
     goalAmount: 15000,
     annualFeeRate: 0.0003,
   });
-  approximately(result.final.p10, 14070.268956754155, 1e-8);
-  approximately(result.final.p50, 19257.210346241925, 1e-8);
-  approximately(result.final.p90, 26204.492872992807, 1e-8);
+  approximately(result.final.p10, 14432.123148411389, 1e-8);
+  approximately(result.final.p50, 19287.30396350522, 1e-8);
+  approximately(result.final.p90, 25755.985730299966, 1e-8);
 });
 
 test('Monte Carlo same-seed runs are deeply reproducible', () => {
@@ -464,7 +467,7 @@ test('Monte Carlo goal probability reproduces deterministic example', () => {
     goalAmount: 15000,
     annualFeeRate: 0.0003,
   });
-  approximately(result.final.goalProbability, 0.8, 1e-15);
+  approximately(result.final.goalProbability, 0.82, 1e-15);
 });
 
 test('Monte Carlo goal probability is null when no goal is set', () => {
@@ -883,9 +886,9 @@ test('fee card low-fee value equals the wealth chart median in real dollars', ()
   assert.equal(card.lowFeeMedian, simulation.final.p50);
   assert.equal(card.currencyBasis, simulation.currencyBasis);
   assert.equal(card.currencyBasis, REAL_DOLLAR_BASIS);
-  // The old card showed the nominal 134,569 beside this real 92,882 median.
-  assert.equal(Math.round(card.lowFeeMedian), 92882);
-  assert.equal(Math.round(card.highFeeMedian), 80485);
+  // The old card showed the nominal 134,569 beside this real 93,295 median.
+  assert.equal(Math.round(card.lowFeeMedian), 93295);
+  assert.equal(Math.round(card.highFeeMedian), 80940);
   approximately(card.feeDrag, card.lowFeeMedian - card.highFeeMedian, 1e-9);
 });
 
@@ -1053,7 +1056,7 @@ test('held-out results published in the README are reproduced exactly', () => {
     ['60/40 portfolio', result.sixtyForty],
     ['Ridge model', result.ridge],
   ]) {
-    const row = `| ${name} | ${percent(metrics.compoundReturn, 2)} | ${percent(metrics.volatility, 1)} | ${metrics.sharpe.toFixed(2)} | ${percent(metrics.maxDrawdown, 1)} | ${percent(metrics.worstYear, 1)} |`;
+    const row = `| ${name} | ${percent(metrics.compoundReturn, 2)} | ${percent(metrics.netCompoundReturn, 2)} | ${percent(metrics.volatility, 1)} | ${metrics.sharpe.toFixed(2)} | ${metrics.netSharpe.toFixed(2)} | ${percent(metrics.maxDrawdown, 1)} | ${percent(metrics.worstYear, 1)} | ${percent(metrics.turnover, 1)} |`;
     assert.ok(readme.includes(row), `README is missing: ${row}`);
   }
   assert.ok(readme.includes(`${percent(result.forecast.ridgeRmse, 1)} against ${percent(result.forecast.historicalMeanRmse, 1)}`));
@@ -1072,4 +1075,246 @@ test('app markup has every element the script looks up', () => {
   for (const [, id] of script.matchAll(/querySelector\('#(\w+)'\)/g)) {
     assert.ok(markup.includes(`id="${id}"`), `missing #${id}`);
   }
+});
+
+test('Monte Carlo log-normal moments reproduce each stated annual mean and volatility', () => {
+  const { logMean, logVariance } = monteCarloAnnualLogMoments();
+  ASSET_CLASSES.forEach((asset, index) => {
+    // E[R] = exp(A + B/2) - 1 = mu and Var(R) = (1 + mu)^2 (exp(B) - 1) = sigma^2.
+    approximately(
+      Math.exp(logMean[index] + logVariance[index] / 2) - 1,
+      asset.expectedReturn,
+      1e-15,
+    );
+    approximately(
+      (1 + asset.expectedReturn) ** 2 * (Math.exp(logVariance[index]) - 1),
+      asset.volatility ** 2,
+      1e-15,
+    );
+  });
+});
+
+test('Monte Carlo expected terminal wealth matches the stated annual assumption within sampling error', () => {
+  const years = 5;
+  const paths = 4000;
+  const result = simulateMonteCarlo({
+    weights: { usEquities: 1 },
+    initialWealth: 1,
+    monthlyContribution: 0,
+    years,
+    paths,
+    seed: 20270110,
+    inflationRate: 0,
+    annualFeeRate: 0,
+  });
+  const mean = result.finalRealWealths.reduce((sum, value) => sum + value, 0) / paths;
+  const variance =
+    result.finalRealWealths.reduce((sum, value) => sum + (value - mean) ** 2, 0) / paths;
+  const standardError = Math.sqrt(variance / paths);
+  // Months are independent, so expected terminal wealth is exactly (1 + mu)^years.
+  const expected = (1 + ASSET_CLASSES[0].expectedReturn) ** years;
+  approximately(mean, expected, 3 * standardError);
+});
+
+test('Monte Carlo portfolio expected return matches the weighted assumption within sampling error', () => {
+  const years = 5;
+  const paths = 4000;
+  const result = simulateMonteCarlo({
+    weights: DEFAULT_MIX,
+    initialWealth: 1,
+    monthlyContribution: 0,
+    years,
+    paths,
+    seed: 20270110,
+    inflationRate: 0,
+    annualFeeRate: 0,
+  });
+  const mean = result.finalRealWealths.reduce((sum, value) => sum + value, 0) / paths;
+  const variance =
+    result.finalRealWealths.reduce((sum, value) => sum + (value - mean) ** 2, 0) / paths;
+  const standardError = Math.sqrt(variance / paths);
+  const monthlyExpected = ASSET_CLASSES.reduce(
+    (sum, asset, index) =>
+      sum + DEFAULT_MIX[index] * ((1 + asset.expectedReturn) ** (1 / 12) - 1),
+    0,
+  );
+  // Exact expectation under the log-normal convention.
+  approximately(mean, (1 + monthlyExpected) ** (12 * years), 3 * standardError);
+  // It also matches the stated weighted annual assumption within sampling error.
+  const stated = (1 + portfolioExpectedReturn(DEFAULT_MIX)) ** years;
+  approximately(mean, stated, 3 * standardError);
+});
+
+test('one-way turnover is half the sum of absolute weight changes', () => {
+  approximately(
+    oneWayTurnover(
+      { usEquities: 1, treasuryBonds: 0, treasuryBills: 0, gold: 0 },
+      { usEquities: 0, treasuryBonds: 0, treasuryBills: 1, gold: 0 },
+    ),
+    1,
+    1e-15,
+  );
+  approximately(
+    oneWayTurnover(
+      { usEquities: 0.5, treasuryBonds: 0.5, treasuryBills: 0, gold: 0 },
+      { usEquities: 0.5, treasuryBonds: 0.5, treasuryBills: 0, gold: 0 },
+    ),
+    0,
+    1e-15,
+  );
+});
+
+test('backtest net returns deduct exactly turnover times costBps over 10000', () => {
+  // Synthetic two-year walk-forward: 100% US equities in 2000, then 100% T-bills.
+  const walkForward = {
+    allocations: [
+      { year: 2000, weights: { usEquities: 1, treasuryBonds: 0, treasuryBills: 0, gold: 0 } },
+      { year: 2001, weights: { usEquities: 0, treasuryBonds: 0, treasuryBills: 1, gold: 0 } },
+    ],
+    forecast: { ridgeRmse: 0, historicalMeanRmse: 0 },
+  };
+  const costBps = 25;
+  const result = runHeldOutBacktest(DEFAULT_MIX, walkForward, { costBps });
+  const equityReturn2000 = CITED_RETURNS.usEquities[CITED_YEARS.indexOf(2000)];
+  const billReturn2001 = CITED_RETURNS.treasuryBills[CITED_YEARS.indexOf(2001)];
+  // The 2001 rebalance sells the entire drifted equity position: turnover 1.
+  // The first year starts at target weights, so its turnover is 0.
+  approximately(result.ridge.turnover, 0.5, 1e-15);
+  approximately(result.ridge.netReturns[0], equityReturn2000, 1e-15);
+  approximately(result.ridge.netReturns[1], billReturn2001 - (1 * costBps) / 10000, 1e-15);
+  // Gross results are untouched by the cost model.
+  approximately(
+    result.ridge.compoundReturn,
+    ((1 + equityReturn2000) * (1 + billReturn2001)) ** (1 / 2) - 1,
+    1e-12,
+  );
+});
+
+test('backtest with zero transaction cost reproduces gross results exactly', () => {
+  const walkForward = runRidgeWalkForward();
+  const result = runHeldOutBacktest(DEFAULT_MIX, walkForward, { costBps: 0 });
+  assert.equal(result.quantScout.netCompoundReturn, result.quantScout.compoundReturn);
+  assert.equal(result.sixtyForty.netSharpe, result.sixtyForty.sharpe);
+  assert.equal(result.ridge.netGrowthOfOneDollar, result.ridge.growthOfOneDollar);
+});
+
+test('backtest transaction costs use no future information', () => {
+  const base = runRidgeWalkForward();
+  const changed = {
+    ...base,
+    allocations: base.allocations.map((entry, index) =>
+      index >= 10
+        ? { year: entry.year, weights: { usEquities: 0, treasuryBonds: 0, treasuryBills: 1, gold: 0 } }
+        : entry,
+    ),
+  };
+  const first = runHeldOutBacktest(DEFAULT_MIX, base);
+  const second = runHeldOutBacktest(DEFAULT_MIX, changed);
+  // Years before the change are bit-identical, and the fixed-mix portfolios
+  // never depend on the walk-forward allocations at all.
+  assert.deepEqual(first.ridge.netReturns.slice(0, 10), second.ridge.netReturns.slice(0, 10));
+  assert.deepEqual(first.quantScout.netReturns, second.quantScout.netReturns);
+  assert.deepEqual(first.sixtyForty.netReturns, second.sixtyForty.netReturns);
+});
+
+test('backtest defaults to 10 bps per one-way turnover and reports net alongside gross', () => {
+  assert.equal(DEFAULT_BACKTEST_COST_BPS, 10);
+  const result = runHeldOutBacktest(DEFAULT_MIX);
+  assert.equal(result.costBps, 10);
+  assert.equal(result.quantScout.costBps, 10);
+  assert.match(result.basis, /10 bps per one-way rebalance turnover/);
+  assert.ok(result.quantScout.turnover > 0);
+  assert.ok(result.ridge.turnover > result.quantScout.turnover);
+  assert.ok(result.ridge.netCompoundReturn <= result.ridge.compoundReturn);
+  assert.ok(result.quantScout.netCompoundReturn <= result.quantScout.compoundReturn);
+});
+
+test('backtest rejects negative transaction costs', () => {
+  assert.throws(() => runHeldOutBacktest(DEFAULT_MIX, undefined, { costBps: -1 }), RangeError);
+});
+
+test('app markup never shows n/a placeholders on first paint', () => {
+  const markup = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.ok(!markup.includes('>n/a<'), 'index.html must not contain n/a placeholders');
+});
+
+test('pre-populated default metric values match a fresh computation', () => {
+  const markup = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const weights = normalizeWeights(DEFAULT_MIX);
+  const covariance = buildCovarianceMatrix();
+  const expectedReturn = portfolioExpectedReturn(weights);
+  const volatility = portfolioVolatility(weights, covariance);
+  const historicalReturns = historicalPortfolioReturns(weights);
+  let wealth = 1;
+  const series = [1];
+  for (const value of historicalReturns) {
+    wealth *= 1 + value;
+    series.push(wealth);
+  }
+  const sharpe = sharpeRatio(expectedReturn, volatility);
+  const sortino = parametricSortinoRatio(expectedReturn, volatility);
+  const percent = (value, digits) => `${(value * 100).toFixed(digits)}%`;
+  const expected = {
+    metricExpectedReturn: percent(expectedReturn, 2),
+    metricVolatility: percent(volatility, 2),
+    metricMaxDrawdown: percent(maxDrawdown(series).maxDrawdown, 1),
+    metricSharpe: sharpe.toFixed(2),
+    metricSortino: sortino.toFixed(2),
+    metricVar95: percent(parametricValueAtRisk(expectedReturn, volatility, 0.95), 1),
+    metricVar99: percent(parametricValueAtRisk(expectedReturn, volatility, 0.99), 1),
+    metricHistVar95: percent(historicalValueAtRisk(historicalReturns, 0.95), 1),
+    metricHistVar99: percent(historicalValueAtRisk(historicalReturns, 0.99), 1),
+    verdictSharpe: sharpe.toFixed(2),
+    verdictExpectedReturn: percent(expectedReturn, 2),
+    verdictRealReturn: `${percent((1 + expectedReturn) / 1.025 - 1, 2)} real after 2.5% inflation`,
+    verdictVolatility: percent(volatility, 2),
+    verdictSortino: sortino.toFixed(2),
+  };
+  for (const [id, value] of Object.entries(expected)) {
+    const match = markup.match(new RegExp(`id="${id}">([^<]*)<`));
+    assert.ok(match, `missing #${id} in index.html`);
+    assert.equal(match[1], value, `#${id} pre-populated value drifts from the computation`);
+  }
+});
+
+test('pre-populated Monte Carlo verdict values match the seeded default run', () => {
+  const markup = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const simulation = simulateMonteCarlo({ ...DEFAULT_SCENARIO, goalAmount: 150000 });
+  const currency = (value) =>
+    new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: 'USD',
+      maximumFractionDigits: 0,
+    }).format(value);
+  const expected = {
+    verdictMcMedian: currency(simulation.final.p50),
+    verdictMcP5: currency(quantile(simulation.finalRealWealths, 0.05)),
+  };
+  for (const [id, value] of Object.entries(expected)) {
+    const match = markup.match(new RegExp(`id="${id}">([^<]*)<`));
+    assert.ok(match, `missing #${id} in index.html`);
+    assert.equal(match[1], value, `#${id} pre-populated value drifts from the seeded run`);
+  }
+  const summary =
+    `After 20 years in today's dollars: P10 ${currency(simulation.final.p10)}, ` +
+    `median ${currency(simulation.final.p50)}, P90 ${currency(simulation.final.p90)} · ` +
+    `${(simulation.final.goalProbability * 100).toFixed(0)}% goal probability across 1,000 seeded paths.`;
+  assert.ok(markup.includes(summary), 'monteCarloSummary pre-populated text drifts');
+});
+
+test('pre-populated assistant summary matches the default decision profile', () => {
+  const markup = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const decision = analyzeDecisionProfile({
+    allocation: normalizeWeights(DEFAULT_MIX),
+    horizonYears: 20,
+    riskTolerance: 5,
+    monthlyExpenses: 2200,
+    cashSavings: 6000,
+    annualFeeRate: LOW_INDEX_FEE_RATE,
+    initialWealth: 10000,
+    monthlyContribution: 250,
+  });
+  const match = markup.match(/id="assistantSummary">([^<]*)</);
+  assert.ok(match, 'missing #assistantSummary in index.html');
+  assert.equal(match[1], decision.summary);
 });

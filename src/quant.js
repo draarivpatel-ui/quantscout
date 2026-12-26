@@ -235,6 +235,47 @@ export function buildCovarianceMatrix(
   });
 }
 
+/**
+ * Log-normal moment matching for the Monte Carlo convention. Monthly log
+ * returns are modeled as jointly normal, and each asset's annual log-return
+ * mean A and variance B are solved so the annual SIMPLE return R = exp(X) - 1
+ * with X ~ N(A, B) reproduces the stated arithmetic assumptions exactly:
+ *
+ *   E[R] = mu          =>  exp(A + B/2) = 1 + mu
+ *   Var(R) = sigma^2   =>  (1 + mu)^2 * (exp(B) - 1) = sigma^2
+ *
+ * which gives B = ln(1 + sigma^2 / (1 + mu)^2) and A = ln(1 + mu) - B/2.
+ * Annual log-return covariances keep the stated correlations:
+ * Cov(X_i, X_j) = rho_ij * sqrt(B_i * B_j). Monthly log returns then use mean
+ * A/12 and covariance SigmaLog/12, so months are independent and identically
+ * distributed and the expected monthly simple return of asset i is exactly
+ * (1 + mu_i)^(1/12) - 1.
+ */
+export function monteCarloAnnualLogMoments(
+  assets = ASSET_CLASSES,
+  correlations = CORRELATION_MATRIX,
+) {
+  if (assets.length !== correlations.length) {
+    throw new RangeError('correlation matrix dimensions must match asset count');
+  }
+  const logVariance = assets.map((asset) =>
+    Math.log(1 + (asset.volatility ** 2) / (1 + asset.expectedReturn) ** 2),
+  );
+  const logMean = assets.map(
+    (asset, index) => Math.log(1 + asset.expectedReturn) - logVariance[index] / 2,
+  );
+  const logCovariance = assets.map((_, row) => {
+    if (correlations[row].length !== assets.length) {
+      throw new RangeError('correlation matrix must be square');
+    }
+    return assets.map(
+      (__, column) =>
+        correlations[row][column] * Math.sqrt(logVariance[row] * logVariance[column]),
+    );
+  });
+  return { logMean, logVariance, logCovariance };
+}
+
 export function toWeightArray(weights, assets = ASSET_CLASSES) {
   const raw = Array.isArray(weights)
     ? weights
@@ -895,9 +936,13 @@ function summarizeFiniteValues(values) {
 /**
  * Seeded Monte Carlo wealth simulator.
  *
- * Returns are simulated monthly from a correlated multivariate-normal model.
- * Asset assumptions are nominal annual arithmetic moments. Monthly means use
- * effective annual compounding, while covariance is scaled by 1/12. Reported
+ * Returns are simulated monthly from a correlated multivariate log-normal
+ * model: monthly LOG returns are jointly normal with mean A/12 and covariance
+ * SigmaLog/12 from monteCarloAnnualLogMoments, and each monthly simple return
+ * is exp(x) - 1. This is a single consistent convention: the annual simple
+ * return of every asset matches its stated arithmetic mean mu and volatility
+ * sigma exactly, months are independent, and expected terminal wealth is
+ * (1 + sum_i w_i ((1 + mu_i)^(1/12) - 1))^(12 * years) before fees. Reported
  * wealth is real purchasing power: nominal wealth is deflated by the supplied
  * inflation rate. When inflateContributions is true, monthlyContribution is in
  * today's dollars and nominal contributions rise with inflation.
@@ -940,12 +985,10 @@ export function createMonteCarloSimulation({
   });
 
   const normalizedWeights = normalizeWeights(weights ?? {}, assets);
-  const annualCovariance = buildCovarianceMatrix(assets);
-  const monthlyCovariance = annualCovariance.map((row) => row.map((value) => value / 12));
-  const monthlyCholesky = choleskyDecomposition(monthlyCovariance);
-  const monthlyMeans = assets.map(
-    (asset) => Math.pow(1 + asset.expectedReturn, 1 / 12) - 1,
-  );
+  const { logMean, logCovariance } = monteCarloAnnualLogMoments(assets);
+  const monthlyLogCovariance = logCovariance.map((row) => row.map((value) => value / 12));
+  const monthlyCholesky = choleskyDecomposition(monthlyLogCovariance);
+  const monthlyLogMeans = logMean.map((value) => value / 12);
   const monthlyFee = annualFeeRate / 12;
   const months = years * 12;
   const random = createSeededRandom(seed);
@@ -978,7 +1021,7 @@ export function createMonteCarloSimulation({
         for (let factor = 0; factor <= assetIndex; factor += 1) {
           correlatedShock += monthlyCholesky[assetIndex][factor] * independent[factor];
         }
-        return monthlyMeans[assetIndex] + correlatedShock;
+        return Math.exp(monthlyLogMeans[assetIndex] + correlatedShock) - 1;
       });
       const grossReturn = dot(normalizedWeights, correlatedAssetReturns);
       const portfolioReturn = grossReturn - monthlyFee;
@@ -1294,6 +1337,10 @@ export const BACKTEST_SETTINGS = Object.freeze({
   maximumRiskyWeight: 0.6,
 });
 
+// Proportional transaction cost charged per one-way rebalance turnover in the
+// held-out backtest: 10 bps of the traded one-way share each year.
+export const DEFAULT_BACKTEST_COST_BPS = 10;
+
 /**
  * Collapse the six app sleeves onto the four cited series. International stocks
  * and REITs have no cited series, so the S&P 500 stands in for both. That keeps
@@ -1457,29 +1504,96 @@ export function runRidgeWalkForward(options = {}) {
 }
 
 /**
+ * One-way turnover between a drifted weight vector and the next rebalance
+ * target: half the sum of absolute weight changes, which equals the sold (and
+ * the bought) share. Only information available at the rebalance is used: the
+ * target weights and the previous year's realized returns.
+ */
+export function oneWayTurnover(driftedWeights, targetWeights) {
+  let total = 0;
+  for (const id of BACKTEST_IDS) {
+    total += Math.abs((targetWeights[id] ?? 0) - (driftedWeights[id] ?? 0));
+  }
+  return total / 2;
+}
+
+/**
  * Compare a QuantScout allocation, a 60/40 portfolio and the ridge model on the
  * held-out years. All are rebalanced annually and use nominal returns before
- * fees, taxes and trading costs.
+ * fees and taxes. Gross results are reported alongside net results that deduct
+ * a proportional transaction cost of costBps basis points per one-way turnover
+ * at each annual rebalance. Turnover is computed from gross-return weight
+ * drift, so it uses only past returns, and the cost is subtracted from that
+ * year's return, so zero lookahead is preserved.
  */
-export function runHeldOutBacktest(weights, walkForward = runRidgeWalkForward()) {
+export function runHeldOutBacktest(
+  weights,
+  walkForward = runRidgeWalkForward(),
+  { costBps = DEFAULT_BACKTEST_COST_BPS } = {},
+) {
+  assertFiniteNumber(costBps, 'costBps');
+  if (costBps < 0) {
+    throw new RangeError('costBps cannot be negative');
+  }
   const fixed = backtestWeights(weights);
   const benchmark = { usEquities: 0.6, treasuryBonds: 0.4, treasuryBills: 0, gold: 0 };
   const heldOutYears = walkForward.allocations.map((entry) => entry.year);
-  const returnIn = (year, mix) => {
-    const index = CITED_YEARS.indexOf(year);
-    return BACKTEST_IDS.reduce((sum, id) => sum + mix[id] * CITED_RETURNS[id][index], 0);
-  };
   const bills = heldOutYears.map(
     (year) => CITED_RETURNS.treasuryBills[CITED_YEARS.indexOf(year)],
   );
-  const score = (mixForIndex) =>
-    backtestMetrics(heldOutYears.map((year, index) => returnIn(year, mixForIndex(index))), bills);
+  const score = (mixForIndex) => {
+    const grossReturns = [];
+    const netReturns = [];
+    const turnovers = [];
+    let drifted = null;
+    heldOutYears.forEach((year, index) => {
+      const citedIndex = CITED_YEARS.indexOf(year);
+      const target = mixForIndex(index);
+      const assetReturns = Object.fromEntries(
+        BACKTEST_IDS.map((id) => [id, CITED_RETURNS[id][citedIndex]]),
+      );
+      const grossReturn = BACKTEST_IDS.reduce(
+        (sum, id) => sum + target[id] * assetReturns[id],
+        0,
+      );
+      // The portfolio starts at its target weights, so the first year has no
+      // rebalance cost. Later years pay cost on the drift since the last one.
+      const turnover = drifted === null ? 0 : oneWayTurnover(drifted, target);
+      const cost = (turnover * costBps) / 10000;
+      grossReturns.push(grossReturn);
+      netReturns.push(grossReturn - cost);
+      turnovers.push(turnover);
+      const growth = 1 + grossReturn;
+      drifted = Object.fromEntries(
+        BACKTEST_IDS.map((id) => [
+          id,
+          (target[id] * (1 + assetReturns[id])) / growth,
+        ]),
+      );
+    });
+    const gross = backtestMetrics(grossReturns, bills);
+    const net = backtestMetrics(netReturns, bills);
+    return {
+      ...gross,
+      netCompoundReturn: net.compoundReturn,
+      netVolatility: net.volatility,
+      netSharpe: net.sharpe,
+      netMaxDrawdown: net.maxDrawdown,
+      netWorstYear: net.worstYear,
+      netGrowthOfOneDollar: net.growthOfOneDollar,
+      netWealth: net.wealth,
+      netReturns,
+      turnover: turnovers.reduce((sum, value) => sum + value, 0) / turnovers.length,
+      costBps,
+    };
+  };
   return {
     firstYear: heldOutYears[0],
     lastYear: heldOutYears[heldOutYears.length - 1],
     yearCount: heldOutYears.length,
-    basis: 'nominal returns, annual rebalancing, before fees, taxes and trading costs',
+    basis: `nominal returns, annual rebalancing, before fees and taxes; net results deduct ${costBps} bps per one-way rebalance turnover`,
     mappedAllocation: fixed,
+    costBps,
     quantScout: score(() => fixed),
     sixtyForty: score(() => benchmark),
     ridge: score((index) => walkForward.allocations[index].weights),

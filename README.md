@@ -8,13 +8,14 @@
 
 ## Feature overview
 
+- **Live portfolio verdict strip:** Sharpe ratio, expected nominal and real return, annualized volatility, Sortino ratio, and Monte Carlo median and 5th-percentile outcomes, computed and painted above the fold on first paint with no placeholder values.
 - **Six-asset educational universe:** US Equities, International Equities, Treasury Bonds, T-Bills, Gold, and Real Estate REITs.
 - **Modern Portfolio Theory:** expected return, covariance-matrix volatility, Sharpe ratio, parametric Sortino ratio, and maximum drawdown utilities.
 - **Value-at-Risk:** 95% and 99% parametric VaR plus 95% and 99% historical VaR from 2005 to 2024 annual returns.
 - **Exact long-only frontier sweep:** target-return portfolios are solved by enumerating active zero-weight sets and checking KKT multipliers for the six-asset problem.
 - **Deterministic Monte Carlo:** 1,000 seeded correlated monthly paths over a 5-30 year horizon, with monthly contribution compounding, recurring fees, inflation-adjusted wealth, P10/P50/P90 percentiles, and goal-achievement probability.
 - **Fee comparison in real dollars:** low-fee and high-fee medians come from the same simulated paths as the wealth chart, in today's dollars.
-- **Held-out history test:** your allocation against a 60/40 portfolio and a small ridge regression model on 1992 to 2025 returns.
+- **Held-out history test:** your allocation against a 60/40 portfolio and a small ridge regression model on 1992 to 2025 returns, reported gross and net of a proportional transaction cost of 10 bps per one-way rebalance turnover.
 - **Explainable decision assistant:** transparent concentration, risk-capacity, recurring-fee, short-horizon, and emergency-fund rules with evidence and plain-English explanations.
 - **Interactive dashboard:** auto-normalizing allocation sliders, four student/starter presets, SVG efficient-frontier and Monte Carlo fan charts, fee comparison, keyboard-accessible controls, and JSON/Markdown report export.
 - **Offline-first:** no external scripts, fonts, images, CDNs, APIs, or package dependencies; includes a service worker and web app manifest when served over HTTP(S).
@@ -37,9 +38,10 @@ Requires a Node.js runtime with `node:test` support:
 
 ```bash
 npm test
+npm run check
 ```
 
-The suite contains 127 tests covering covariance and variance math, portfolio ratios, normal-distribution utilities, parametric and historical VaR, maximum drawdown, exact frontier feasibility, seeded Monte Carlo reproducibility, inflation adjustment, contribution compounding, fee drag in real dollars, cited data, the no-lookahead backtest, and decision-assistant rules.
+`npm test` runs the suite, which contains 140 tests covering covariance and variance math, portfolio ratios, normal-distribution utilities, parametric and historical VaR, maximum drawdown, exact frontier feasibility, seeded Monte Carlo reproducibility, the log-normal moment convention and its sampling-error verification, inflation adjustment, contribution compounding, fee drag in real dollars, cited data, the no-lookahead backtest with proportional transaction costs, first-paint pre-population, and decision-assistant rules. `npm run check` verifies JavaScript syntax, zero em or en dashes, zero absolute home paths, zero external runtime URL loads, and DOM ID parity between the scripts and the markup.
 
 ## Project structure
 
@@ -52,7 +54,9 @@ The suite contains 127 tests covering covariance and variance math, portfolio ra
 │   ├── monte-carlo-async.js # Time-sliced cancellable Monte Carlo scheduler
 │   └── quant.js            # Dependency-free quantitative finance engine
 ├── tests/
-│   └── quant.test.mjs      # 127 node:test validation tests
+│   └── quant.test.mjs      # 140 node:test validation tests
+├── scripts/
+│   └── check.mjs           # Static check: syntax, dashes, home paths, URLs, DOM IDs
 ├── sw.js                   # Offline cache service worker
 ├── manifest.webmanifest    # Installable app metadata
 ├── icon.svg                # Local vector icon
@@ -77,16 +81,17 @@ In the cited table, US stocks averaged 11.9% a year from 1928 to 2025, which is 
 
 ## Held-out history test
 
-Three portfolios are compared on the 34 years from 1992 to 2025. Returns are nominal, rebalanced once a year, before fees, taxes and trading costs.
+Three portfolios are compared on the 34 years from 1992 to 2025. Returns are nominal, rebalanced once a year, before fees and taxes. Net columns deduct a proportional transaction cost of 10 bps per one-way rebalance turnover, and turnover is computed only from returns realized before each rebalance, so the cost model adds no lookahead.
 
-| Portfolio | Yearly return | Volatility | Sharpe | Max drawdown | Worst year |
-|---|---:|---:|---:|---:|---:|
-| QuantScout default allocation | 8.66% | 10.1% | 0.66 | 15.9% | -15.9% |
-| 60/40 portfolio | 8.67% | 10.5% | 0.64 | 18.0% | -18.0% |
-| Ridge model | 8.32% | 11.5% | 0.58 | 15.0% | -15.0% |
+| Portfolio | Yearly return | Net return | Volatility | Sharpe | Net Sharpe | Max drawdown | Worst year | Avg turnover |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| QuantScout default allocation | 8.66% | 8.66% | 10.1% | 0.66 | 0.66 | 15.9% | -15.9% | 3.9% |
+| 60/40 portfolio | 8.67% | 8.67% | 10.5% | 0.64 | 0.64 | 18.0% | -18.0% | 3.7% |
+| Ridge model | 8.32% | 8.30% | 11.5% | 0.58 | 0.58 | 15.0% | -15.0% | 12.3% |
 
 - **QuantScout's default allocation** roughly tied 60/40. It trailed by 0.01 percentage points a year with slightly less risk.
 - **The ridge model lost.** It had the lowest return, the highest volatility and the lowest Sharpe ratio, though also the smallest drawdown. Its typical forecast error was barely better than using the past average, 15.2% against 15.4%.
+- **Transaction costs are small but visible.** At 10 bps per one-way turnover the average yearly drag is about 0.4 bps for the fixed mixes and 1.2 bps for the ridge model, whose 12.3% average turnover cuts its yearly return from 8.32% to 8.30%.
 
 How it works:
 
@@ -104,7 +109,7 @@ Limits:
 
 Portfolio expected return is `w′μ`; portfolio variance is `w′Σw`. Parametric VaR is `z_cσ − μ`. Historical VaR is the interpolated lower-tail quantile of the 2005 to 2024 annual observations. The frontier is the efficient segment above the long-only global minimum-variance portfolio.
 
-Monte Carlo asset shocks are correlated through a Cholesky factorization of the monthly-scaled covariance matrix. Monthly mean returns are converted from effective annual assumptions. Results are reported in today's dollars: nominal wealth is deflated by the inflation assumption, and default monthly contributions are inflation-indexed so they represent constant real contributions.
+Monte Carlo monthly log returns are jointly normal, correlated through a Cholesky factorization of the monthly-scaled log-covariance matrix. Each asset's annual log-return mean A and variance B are solved so its annual simple return matches the stated arithmetic assumptions exactly: `B = ln(1 + sigma^2 / (1 + mu)^2)` and `A = ln(1 + mu) - B/2`, giving `E[R] = mu` and `Var(R) = sigma^2` for `R = exp(X) - 1`. The monthly simple return is `exp(x) - 1` with monthly log mean `A/12` and covariance `SigmaLog/12`. Months are independent, so expected terminal wealth before fees is exactly `(1 + sum_i w_i ((1 + mu_i)^(1/12) - 1))^(12T)`, and the tests verify the simulated mean matches the stated weighted annual assumption within Monte Carlo sampling error. Results are reported in today's dollars: nominal wealth is deflated by the inflation assumption, and default monthly contributions are inflation-indexed so they represent constant real contributions.
 
 The fee card replays the same random shocks at 0.03% and 1.20% fees and reports both medians in today's dollars. When the chart uses the 0.03% fee, its median and the card's low-fee value are the same number.
 

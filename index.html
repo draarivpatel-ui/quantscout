@@ -34,26 +34,40 @@
     </header>
 
     <main id="main" tabindex="-1">
-      <section class="hero" id="top" aria-labelledby="heroTitle">
-        <div class="hero-copy">
-          <h1 id="heroTitle">Portfolio risk, made inspectable.</h1>
-          <div class="hero-actions" aria-label="Primary actions">
-            <a class="button button-primary" href="#studio">Open the studio</a>
-            <a class="button button-secondary" href="#methodology">Read the math</a>
-          </div>
+      <section class="verdict-strip" id="top" aria-labelledby="verdictTitle">
+        <div class="verdict-head">
+          <h1 id="verdictTitle">Live portfolio verdict</h1>
         </div>
-        <div class="hero-card" aria-label="Studio capabilities">
-          <div>
-            <span class="hero-stat">6</span>
-            <span class="hero-label">asset classes</span>
+        <div class="verdict-grid">
+          <div class="verdict-card">
+            <span class="verdict-label">Sharpe ratio</span>
+            <strong id="verdictSharpe">0.30</strong>
+            <small>Excess return per unit of total risk</small>
           </div>
-          <div>
-            <span class="hero-stat">1,000</span>
-            <span class="hero-label">seeded paths</span>
+          <div class="verdict-card">
+            <span class="verdict-label">Expected return</span>
+            <strong id="verdictExpectedReturn">5.43%</strong>
+            <small id="verdictRealReturn">2.85% real after 2.5% inflation</small>
           </div>
-          <div>
-            <span class="hero-stat">0</span>
-            <span class="hero-label">network dependencies</span>
+          <div class="verdict-card">
+            <span class="verdict-label">Annualized volatility</span>
+            <strong id="verdictVolatility">9.95%</strong>
+            <small>σ = √(w′Σw)</small>
+          </div>
+          <div class="verdict-card">
+            <span class="verdict-label">Sortino ratio</span>
+            <strong id="verdictSortino">0.42</strong>
+            <small>Excess return per unit of downside risk</small>
+          </div>
+          <div class="verdict-card">
+            <span class="verdict-label">Monte Carlo median</span>
+            <strong id="verdictMcMedian">$93,295</strong>
+            <small>Today's dollars at the horizon</small>
+          </div>
+          <div class="verdict-card">
+            <span class="verdict-label">Monte Carlo 5th percentile</span>
+            <strong id="verdictMcP5">$61,646</strong>
+            <small>Today's dollars at the horizon</small>
           </div>
         </div>
       </section>
@@ -165,47 +179,47 @@
         <div class="metrics-grid">
           <article class="metric-card">
             <span class="metric-label">Expected return</span>
-            <strong id="metricExpectedReturn">n/a</strong>
+            <strong id="metricExpectedReturn">5.43%</strong>
             <small>Weighted arithmetic annual mean</small>
           </article>
           <article class="metric-card">
             <span class="metric-label">Volatility</span>
-            <strong id="metricVolatility">n/a</strong>
+            <strong id="metricVolatility">9.95%</strong>
             <small>σ = √(w′Σw)</small>
           </article>
           <article class="metric-card">
             <span class="metric-label">Historical max drawdown</span>
-            <strong id="metricMaxDrawdown">n/a</strong>
+            <strong id="metricMaxDrawdown">17.0%</strong>
             <small>Peak-to-trough loss, 2005 to 2024, with illustrative international and REIT returns</small>
           </article>
           <article class="metric-card">
             <span class="metric-label">Sharpe ratio</span>
-            <strong id="metricSharpe">n/a</strong>
+            <strong id="metricSharpe">0.30</strong>
             <small>Excess return per unit of total risk</small>
           </article>
           <article class="metric-card">
             <span class="metric-label">Sortino ratio</span>
-            <strong id="metricSortino">n/a</strong>
+            <strong id="metricSortino">0.42</strong>
             <small>Excess return per unit of downside risk</small>
           </article>
           <article class="metric-card">
             <span class="metric-label">95% parametric VaR</span>
-            <strong id="metricVar95">n/a</strong>
+            <strong id="metricVar95">10.9%</strong>
             <small>Annual loss threshold under normal model</small>
           </article>
           <article class="metric-card">
             <span class="metric-label">99% parametric VaR</span>
-            <strong id="metricVar99">n/a</strong>
+            <strong id="metricVar99">17.7%</strong>
             <small>More severe normal-model tail threshold</small>
           </article>
           <article class="metric-card">
             <span class="metric-label">95% historical VaR</span>
-            <strong id="metricHistVar95">n/a</strong>
+            <strong id="metricHistVar95">15.0%</strong>
             <small>5th percentile, 2005 to 2024, with illustrative international and REIT returns</small>
           </article>
           <article class="metric-card">
             <span class="metric-label">99% historical VaR</span>
-            <strong id="metricHistVar99">n/a</strong>
+            <strong id="metricHistVar99">16.6%</strong>
             <small>1st percentile, 2005 to 2024, with illustrative international and REIT returns</small>
           </article>
         </div>
@@ -234,7 +248,7 @@
           </div>
           <div class="chart-frame" id="monteCarloChart" role="img" aria-label="Monte Carlo percentile fan chart"></div>
           <p class="chart-caption" id="monteCarloSummary">
-            Inflation-adjusted percentile outcomes will appear here.
+            After 20 years in today's dollars: P10 $66,878, median $93,295, P90 $133,215 · 4% goal probability across 1,000 seeded paths.
           </p>
         </article>
       </section>
@@ -254,7 +268,7 @@
             <div>
               <h2 id="assistantTitle">Decision assistant</h2>
             </div>
-            <span class="status-pill" id="assistantSummary">n/a</span>
+            <span class="status-pill" id="assistantSummary">1 high-priority and 1 medium-priority educational flags</span>
           </div>
           <div class="insight-list" id="insightList"></div>
         </article>
@@ -299,7 +313,7 @@
           <details>
             <summary>Seeded Monte Carlo simulation</summary>
             <p>
-              One thousand deterministic paths use a mulberry32 seed, Box-Muller normals, Cholesky-correlated monthly shocks, monthly compounding, recurring fund fees, and inflation deflation. Contributions are treated as today's dollars and rise with inflation so the fan chart is expressed in real purchasing power.
+              One thousand deterministic paths use a mulberry32 seed, Box-Muller normals, and Cholesky-correlated monthly log returns. Monthly log returns are jointly normal, and each asset's annual log-return moments are solved so its annual simple return matches the stated arithmetic mean and volatility exactly; the monthly simple return is exp(x) - 1. The simulation applies monthly compounding, recurring fund fees, and inflation deflation. Contributions are treated as today's dollars and rise with inflation so the fan chart is expressed in real purchasing power.
             </p>
           </details>
           <details>
@@ -318,7 +332,7 @@
           <details>
             <summary>Held-out history test</summary>
             <p>
-              The test covers 1992 to 2025. For each year, a ridge regression is fitted only on earlier years, starting in 1972, the first full year after the dollar's link to gold ended. It forecasts each asset from last year's return and an exponentially weighted average. Forecast return above T-bills is divided by exponentially weighted variance to set the weights, with a 60% cap per asset. The settings were fixed before the first run and were not tuned on the results. Thirty-four years is a small sample, so small gaps between portfolios mean little.
+              The test covers 1992 to 2025. For each year, a ridge regression is fitted only on earlier years, starting in 1972, the first full year after the dollar's link to gold ended. It forecasts each asset from last year's return and an exponentially weighted average. Forecast return above T-bills is divided by exponentially weighted variance to set the weights, with a 60% cap per asset. The settings were fixed before the first run and were not tuned on the results. Results are reported gross and net of a proportional transaction cost of 10 bps per one-way rebalance turnover, computed only from past returns. Thirty-four years is a small sample, so small gaps between portfolios mean little.
             </p>
           </details>
           <details>
