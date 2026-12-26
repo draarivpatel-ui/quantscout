@@ -231,6 +231,21 @@
             <strong id="metricHistVar99">16.6%</strong>
             <small>1st percentile, 2005 to 2024, with illustrative international and REIT returns</small>
           </article>
+          <article class="metric-card">
+            <span class="metric-label">95% parametric CVaR</span>
+            <strong id="metricCvar95">15.1%</strong>
+            <small>Expected Shortfall: mean loss beyond 95% VaR under normal model</small>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">95% historical CVaR</span>
+            <strong id="metricHistCvar95">17.0%</strong>
+            <small>Mean of worst 5% tail, 2005 to 2024, with illustrative international and REIT returns</small>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">95% Monte Carlo CVaR</span>
+            <strong id="metricMcCvar95">21.5%</strong>
+            <small>Mean terminal loss across worst 5% of seeded paths</small>
+          </article>
         </div>
       </section>
 
@@ -315,9 +330,9 @@
             </p>
           </details>
           <details>
-            <summary>Risk ratios and Value-at-Risk</summary>
+            <summary>Risk ratios, Value-at-Risk and Expected Shortfall</summary>
             <p>
-              Sharpe ratio uses total volatility; Sortino ratio uses the exact normal-model second lower partial moment around the T-bill rate. Parametric VaR is z<sub>c</sub>σ − μ. Historical VaR is read from 2005 to 2024 annual returns. US stocks, Treasury bonds, T-bills and gold come from the cited table. The international stock and REIT series are illustrative.
+              Sharpe ratio uses total volatility; Sortino ratio uses the exact normal-model second lower partial moment around the T-bill rate. Parametric VaR is z<sub>c</sub>σ − μ. Parametric CVaR (Expected Shortfall) is σ · φ(z<sub>c</sub>) / (1 − c) − μ, the mean loss beyond the VaR threshold under the normal model. Historical VaR is read from 2005 to 2024 annual returns; historical CVaR averages the worst ceil(0.05 × N) of those returns. Monte Carlo CVaR averages the worst 5% of simulated terminal returns relative to total contributed capital. US stocks, Treasury bonds, T-bills and gold come from the cited table. The international stock and REIT series are illustrative.
             </p>
           </details>
           <details>

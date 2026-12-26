@@ -22,6 +22,7 @@ import {
   choleskyDecomposition,
   citedReturnSummary,
   compareFeeDrag,
+  conditionalValueAtRisk,
   createMonteCarloSimulation,
   createSeededRandom,
   csvCell,
@@ -37,8 +38,10 @@ import {
   minimumVariancePortfolioForTarget,
   monteCarloAnnualLogMoments,
   normalCdf,
+  normalPdf,
   normalizeWeights,
   oneWayTurnover,
+  parametricConditionalValueAtRisk,
   parametricSortinoRatio,
   parametricValueAtRisk,
   portfolioExpectedReturn,
@@ -1267,6 +1270,8 @@ test('pre-populated default metric values match a fresh computation', () => {
     metricVar99: percent(parametricValueAtRisk(expectedReturn, volatility, 0.99), 1),
     metricHistVar95: percent(historicalValueAtRisk(historicalReturns, 0.95), 1),
     metricHistVar99: percent(historicalValueAtRisk(historicalReturns, 0.99), 1),
+    metricCvar95: percent(parametricConditionalValueAtRisk(expectedReturn, volatility, 0.95), 1),
+    metricHistCvar95: percent(conditionalValueAtRisk(historicalReturns, 0.95), 1),
     verdictSharpe: sharpe.toFixed(2),
     verdictExpectedReturn: percent(expectedReturn, 2),
     verdictRealReturn: `${percent((1 + expectedReturn) / 1.025 - 1, 2)} real after 2.5% inflation`,
@@ -1292,6 +1297,7 @@ test('pre-populated Monte Carlo verdict values match the seeded default run', ()
   const expected = {
     verdictMcMedian: currency(simulation.final.p50),
     verdictMcP5: currency(quantile(simulation.finalRealWealths, 0.05)),
+    metricMcCvar95: `${(simulation.final.cvar95 * 100).toFixed(1)}%`,
   };
   for (const [id, value] of Object.entries(expected)) {
     const match = markup.match(new RegExp(`id="${id}">([^<]*)<`));
@@ -1322,7 +1328,7 @@ test('pre-populated assistant summary matches the default decision profile', () 
   assert.equal(match[1], decision.summary);
 });
 
-test('WCAG 1.4.11 border contrast, live status role, and v6 navigation-only SW hold', () => {
+test('WCAG 1.4.11 border contrast, live status role, and v7 navigation-only SW hold', () => {
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
@@ -1364,7 +1370,7 @@ test('WCAG 1.4.11 border contrast, live status role, and v6 navigation-only SW h
     }
   }
   assert.ok(/id="calculationStatus"[^>]*role="status"[^>]*aria-live="polite"/.test(html), 'status pill must expose polite status role');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v6`"), 'SW cache version bumped to v6');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v7`"), 'SW cache version bumped to v7');
   assert.ok(sw.includes("event.request.mode === 'navigate'"), 'SW fallback restricted to navigations');
   assert.ok(sw.includes('ignoreSearch: true'), 'SW cache.match uses ignoreSearch for query-string navigations');
 });
@@ -1516,4 +1522,295 @@ test('buildCsvRows produces allocation and key-metrics sections from a report', 
   const csv = toCsv(rows);
   assert.ok(csv.endsWith('\r\n'), 'CSV ends with CRLF');
   assert.ok(csv.includes('Sharpe ratio'), 'CSV text includes metric labels');
+});
+
+// --- CVaR (Expected Shortfall) tests ---
+
+test('conditionalValueAtRisk computes exact tail mean over worst ceil(0.05 * N) returns', () => {
+  // 20 returns: worst 5% = ceil(0.05 * 20) = 1 value
+  const returns20 = Array.from({ length: 20 }, (_, i) => -0.30 + i * 0.03);
+  // sorted: -0.30, -0.27, ..., 0.27. Worst 1 = -0.30. CVaR = 0.30.
+  approximately(conditionalValueAtRisk(returns20, 0.95), 0.30, 1e-12);
+
+  // 100 returns: worst 5% = ceil(0.05 * 100) = 5 values
+  const returns100 = Array.from({ length: 100 }, (_, i) => -0.50 + i * 0.01);
+  // sorted worst 5: -0.50, -0.49, -0.48, -0.47, -0.46. Mean = -0.48. CVaR = 0.48.
+  approximately(conditionalValueAtRisk(returns100, 0.95), 0.48, 1e-12);
+
+  // 10 returns: worst 5% = ceil(0.05 * 10) = 1 value
+  const returns10 = [0.10, 0.05, -0.02, 0.08, -0.15, 0.03, 0.12, -0.05, 0.07, 0.01];
+  // sorted: -0.15, -0.05, -0.02, 0.01, 0.03, 0.05, 0.07, 0.08, 0.10, 0.12
+  // worst 1 = -0.15. CVaR = 0.15.
+  approximately(conditionalValueAtRisk(returns10, 0.95), 0.15, 1e-12);
+});
+
+test('conditionalValueAtRisk tail count uses ceil not floor for fractional tails', () => {
+  // 7 returns: ceil(0.05 * 7) = ceil(0.35) = 1
+  const returns7 = [-0.20, -0.10, 0.0, 0.05, 0.10, 0.15, 0.20];
+  approximately(conditionalValueAtRisk(returns7, 0.95), 0.20, 1e-12);
+
+  // 40 returns: ceil(0.05 * 40) = 2
+  const returns40 = Array.from({ length: 40 }, (_, i) => -0.40 + i * 0.02);
+  // sorted worst 2: -0.40, -0.38. Mean = -0.39. CVaR = 0.39.
+  approximately(conditionalValueAtRisk(returns40, 0.95), 0.39, 1e-12);
+});
+
+test('conditionalValueAtRisk is always at least as severe as historical VaR', () => {
+  const returns = historicalPortfolioReturns(normalizeWeights([
+    0.32, 0.16, 0.24, 0.10, 0.08, 0.10,
+  ]));
+  const var95 = historicalValueAtRisk(returns, 0.95);
+  const cvar95 = conditionalValueAtRisk(returns, 0.95);
+  assert.ok(cvar95 >= var95 - 1e-12, `CVaR ${cvar95} >= VaR ${var95}`);
+
+  const var99 = historicalValueAtRisk(returns, 0.99);
+  const cvar99 = conditionalValueAtRisk(returns, 0.99);
+  assert.ok(cvar99 >= var99 - 1e-12, `CVaR99 ${cvar99} >= VaR99 ${var99}`);
+});
+
+test('conditionalValueAtRisk is deterministic across repeated calls', () => {
+  const returns = [0.05, -0.12, 0.08, -0.03, 0.15, -0.20, 0.02, 0.10, -0.08, 0.06,
+    0.11, -0.05, 0.09, -0.18, 0.04, 0.13, -0.01, 0.07, -0.10, 0.12];
+  const first = conditionalValueAtRisk(returns, 0.95);
+  const second = conditionalValueAtRisk(returns, 0.95);
+  const third = conditionalValueAtRisk(returns, 0.95);
+  assert.equal(first, second);
+  assert.equal(second, third);
+});
+
+test('conditionalValueAtRisk never returns NaN or Infinity for finite inputs', () => {
+  const presets = [
+    [0.32, 0.16, 0.24, 0.10, 0.08, 0.10],
+    [0.38, 0.17, 0.18, 0.12, 0.05, 0.10],
+    [0.20, 0.08, 0.32, 0.30, 0.04, 0.06],
+    [0.15, 0.06, 0.35, 0.35, 0.05, 0.04],
+    [1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    [0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+  ];
+  for (const weights of presets) {
+    const returns = historicalPortfolioReturns(normalizeWeights(weights));
+    for (const confidence of [0.90, 0.95, 0.99]) {
+      const cvar = conditionalValueAtRisk(returns, confidence);
+      assert.ok(Number.isFinite(cvar), `CVaR finite for weights ${weights} at ${confidence}`);
+    }
+  }
+});
+
+test('conditionalValueAtRisk rejects empty arrays and invalid confidence', () => {
+  assert.throws(() => conditionalValueAtRisk([], 0.95), RangeError);
+  assert.throws(() => conditionalValueAtRisk([0.1, 0.2], 0), RangeError);
+  assert.throws(() => conditionalValueAtRisk([0.1, 0.2], 1), RangeError);
+  assert.throws(() => conditionalValueAtRisk([0.1, NaN], 0.95), TypeError);
+});
+
+test('parametricConditionalValueAtRisk matches the normal-model expected shortfall formula', () => {
+  const mu = 0.0543;
+  const sigma = 0.0995;
+  const confidence = 0.95;
+  const z = inverseNormalCdf(confidence);
+  const expected = (normalPdf(z) / (1 - confidence)) * sigma - mu;
+  approximately(
+    parametricConditionalValueAtRisk(mu, sigma, confidence),
+    expected,
+    1e-12,
+  );
+});
+
+test('parametric CVaR is always at least as severe as parametric VaR', () => {
+  const presets = [
+    { mu: 0.0543, sigma: 0.0995 },
+    { mu: 0.072, sigma: 0.168 },
+    { mu: 0.024, sigma: 0.012 },
+    { mu: 0.038, sigma: 0.065 },
+    { mu: 0.01, sigma: 0.20 },
+    { mu: 0.10, sigma: 0.05 },
+  ];
+  for (const { mu, sigma } of presets) {
+    for (const confidence of [0.90, 0.95, 0.99]) {
+      const varC = parametricValueAtRisk(mu, sigma, confidence);
+      const cvarC = parametricConditionalValueAtRisk(mu, sigma, confidence);
+      assert.ok(
+        cvarC >= varC - 1e-12,
+        `parametric CVaR ${cvarC} >= VaR ${varC} for mu=${mu} sigma=${sigma} c=${confidence}`,
+      );
+      assert.ok(Number.isFinite(cvarC), 'parametric CVaR is finite');
+    }
+  }
+});
+
+test('parametricConditionalValueAtRisk is deterministic', () => {
+  const a = parametricConditionalValueAtRisk(0.0543, 0.0995, 0.95);
+  const b = parametricConditionalValueAtRisk(0.0543, 0.0995, 0.95);
+  assert.equal(a, b);
+});
+
+test('parametricConditionalValueAtRisk rejects invalid inputs', () => {
+  assert.throws(() => parametricConditionalValueAtRisk(0.05, -0.1, 0.95), RangeError);
+  assert.throws(() => parametricConditionalValueAtRisk(0.05, 0.1, 0), RangeError);
+  assert.throws(() => parametricConditionalValueAtRisk(0.05, 0.1, 1), RangeError);
+  assert.throws(() => parametricConditionalValueAtRisk(NaN, 0.1, 0.95), TypeError);
+});
+
+test('Monte Carlo final result includes a finite deterministic 95% CVaR', () => {
+  const weights = normalizeWeights([0.32, 0.16, 0.24, 0.10, 0.08, 0.10]);
+  const options = {
+    weights,
+    initialWealth: 10000,
+    monthlyContribution: 250,
+    years: 20,
+    inflationRate: 0.025,
+    paths: 1000,
+    seed: 20270110,
+    goalAmount: 150000,
+    annualFeeRate: LOW_INDEX_FEE_RATE,
+    inflateContributions: true,
+    comparisonFeeRates: [LOW_INDEX_FEE_RATE, HIGH_ACTIVE_FEE_RATE],
+  };
+  const first = simulateMonteCarlo(options);
+  const second = simulateMonteCarlo(options);
+  assert.ok(Number.isFinite(first.final.cvar95), 'MC CVaR is finite');
+  assert.equal(first.final.cvar95, second.final.cvar95, 'MC CVaR is deterministic');
+});
+
+test('Monte Carlo 95% CVaR exceeds the 5th-percentile terminal loss', () => {
+  const weights = normalizeWeights([0.32, 0.16, 0.24, 0.10, 0.08, 0.10]);
+  const mc = simulateMonteCarlo({
+    weights,
+    initialWealth: 10000,
+    monthlyContribution: 250,
+    years: 20,
+    inflationRate: 0.025,
+    paths: 1000,
+    seed: 20270110,
+    annualFeeRate: LOW_INDEX_FEE_RATE,
+    inflateContributions: true,
+    comparisonFeeRates: [],
+  });
+  const totalContributions = 10000 + 250 * 20 * 12;
+  const terminalReturns = mc.finalRealWealths.map(
+    (wealth) => (wealth - totalContributions) / totalContributions,
+  );
+  const p5Return = quantile(terminalReturns, 0.05);
+  const var95FromMc = -p5Return;
+  assert.ok(
+    mc.final.cvar95 >= var95FromMc - 1e-12,
+    `MC CVaR ${mc.final.cvar95} >= MC VaR ${var95FromMc}`,
+  );
+});
+
+test('buildCsvRows includes CVaR metrics in the key metrics section', () => {
+  const report = {
+    generatedAt: '2026-12-26T00:00:00.000Z',
+    disclaimer: 'Educational model only.',
+    allocationPercent: { usEquities: 32, internationalEquities: 16, treasuryBonds: 24, treasuryBills: 10, gold: 8, realEstateReits: 10 },
+    assetAssumptions: ASSET_CLASSES.map((asset) => ({
+      id: asset.id,
+      name: asset.name,
+      expectedReturn: asset.expectedReturn,
+      volatility: asset.volatility,
+    })),
+    portfolioMetrics: {
+      expectedReturn: 0.0543,
+      realReturn: 0.0285,
+      volatility: 0.0995,
+      sharpe: 0.3,
+      sortino: 0.42,
+      historicalMaxDrawdown: 0.17,
+      valueAtRisk: {
+        parametric95: 0.109,
+        parametric99: 0.177,
+        historical95: 0.15,
+        historical99: 0.166,
+        parametricCvar95: 0.151,
+        historicalCvar95: 0.159,
+      },
+      monteCarloCvar95: 0.213,
+    },
+  };
+  const rows = buildCsvRows(report);
+  const flat = rows.flat().map(String);
+  assert.ok(flat.includes('95% parametric CVaR (Expected Shortfall)'), 'CSV includes parametric CVaR label');
+  assert.ok(flat.includes('95% historical CVaR (Expected Shortfall)'), 'CSV includes historical CVaR label');
+  assert.ok(flat.includes('95% Monte Carlo CVaR (Expected Shortfall)'), 'CSV includes MC CVaR label');
+});
+
+// --- Service worker behavioral tests ---
+
+test('sw.js v7: cache name, waitUntil wrapping, scoped reads, synchronous cache.put guard', () => {
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+
+  // Cache name is v7.
+  assert.ok(sw.includes("`${CACHE_PREFIX}v7`"), 'SW cache name is quantscout-offline-v7');
+  assert.ok(!sw.includes("`${CACHE_PREFIX}v6`"), 'SW no longer references v6');
+
+  // skipWaiting is inside install waitUntil chain.
+  const installMatch = sw.match(/addEventListener\('install',[\s\S]*?\}\);/);
+  assert.ok(installMatch, 'install listener found');
+  const installBody = installMatch[0];
+  assert.ok(
+    /event\.waitUntil\([\s\S]*?skipWaiting\(\)[\s\S]*?\)/.test(installBody),
+    'skipWaiting is inside install event.waitUntil chain',
+  );
+  // skipWaiting must not appear as a bare statement outside waitUntil.
+  const skipWaitingLines = sw.split('\n').filter((line) => line.includes('skipWaiting'));
+  for (const line of skipWaitingLines) {
+    assert.ok(
+      !/^\s*self\.skipWaiting\(\);?\s*$/.test(line),
+      `skipWaiting must not be a bare statement: ${line.trim()}`,
+    );
+  }
+
+  // clients.claim is inside activate waitUntil chain.
+  const activateMatch = sw.match(/addEventListener\('activate',[\s\S]*?\}\);/);
+  assert.ok(activateMatch, 'activate listener found');
+  const activateBody = activateMatch[0];
+  assert.ok(
+    /event\.waitUntil\([\s\S]*?clients\.claim\(\)[\s\S]*?\)/.test(activateBody),
+    'clients.claim is inside activate event.waitUntil chain',
+  );
+  const claimLines = sw.split('\n').filter((line) => line.includes('clients.claim'));
+  for (const line of claimLines) {
+    assert.ok(
+      !/^\s*self\.clients\.claim\(\);?\s*$/.test(line),
+      `clients.claim must not be a bare statement: ${line.trim()}`,
+    );
+  }
+
+  // Zero origin-wide caches.match() calls. All cache reads go through
+  // caches.open(CACHE_NAME).
+  assert.ok(!/caches\.match\(/.test(sw), 'no origin-wide caches.match() calls');
+  assert.ok(sw.includes('caches.open(CACHE_NAME)'), 'cache reads scoped to caches.open(CACHE_NAME)');
+
+  // ignoreSearch: true is preserved.
+  assert.ok(sw.includes('ignoreSearch: true'), 'ignoreSearch: true preserved');
+
+  // Navigation-only offline fallback.
+  assert.ok(sw.includes("mode === 'navigate'"), 'navigation-only mode check present');
+
+  // event.waitUntil in fetch is called synchronously during dispatch (not
+  // inside a .then()). The fetch handler body must call event.waitUntil
+  // before any .then() callback executes.
+  const fetchMatch = sw.match(/addEventListener\('fetch',[\s\S]*?\n\}\);\s*$/);
+  assert.ok(fetchMatch, 'fetch listener found');
+  const fetchBody = fetchMatch[0];
+  // The waitUntil call in fetch must appear before the respondWith call and
+  // must not be nested inside a .then() callback. We verify by checking that
+  // event.waitUntil appears at the top level of the fetch handler (after the
+  // early-return guards, before respondWith).
+  const waitUntilIndex = fetchBody.indexOf('event.waitUntil(');
+  const respondWithIndex = fetchBody.indexOf('event.respondWith(');
+  assert.ok(waitUntilIndex !== -1, 'fetch handler calls event.waitUntil');
+  assert.ok(respondWithIndex !== -1, 'fetch handler calls event.respondWith');
+  assert.ok(
+    waitUntilIndex < respondWithIndex,
+    'event.waitUntil is called before event.respondWith in fetch dispatch',
+  );
+
+  // cache.put is covered by the waitUntil chain (the waitUntil callback
+  // references cache.put).
+  const waitUntilBlock = fetchBody.slice(waitUntilIndex, respondWithIndex);
+  assert.ok(
+    waitUntilBlock.includes('cache.put('),
+    'cache.put is inside the waitUntil promise chain',
+  );
 });

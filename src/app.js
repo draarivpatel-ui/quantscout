@@ -10,6 +10,7 @@ import {
   buildCovarianceMatrix,
   buildCsvRows,
   citedReturnSummary,
+  conditionalValueAtRisk,
   createMonteCarloSimulation,
   efficientFrontier,
   feeDragFromSimulation,
@@ -17,6 +18,7 @@ import {
   historicalValueAtRisk,
   maxDrawdown,
   normalizeWeights,
+  parametricConditionalValueAtRisk,
   parametricSortinoRatio,
   parametricValueAtRisk,
   portfolioExpectedReturn,
@@ -444,6 +446,8 @@ function computeSyncScenario(inputs, weights) {
     parametric99: parametricValueAtRisk(expectedReturn, volatility, 0.99),
     historical95: historicalValueAtRisk(historicalReturns, 0.95),
     historical99: historicalValueAtRisk(historicalReturns, 0.99),
+    parametricCvar95: parametricConditionalValueAtRisk(expectedReturn, volatility, 0.95),
+    historicalCvar95: conditionalValueAtRisk(historicalReturns, 0.95),
   };
   let historicalWealth = 1;
   const historicalWealthSeries = [historicalWealth];
@@ -509,6 +513,8 @@ function renderMetrics(scenario) {
   document.querySelector('#metricVar99').textContent = formatPercent(scenario.valueAtRisk.parametric99, 1);
   document.querySelector('#metricHistVar95').textContent = formatPercent(scenario.valueAtRisk.historical95, 1);
   document.querySelector('#metricHistVar99').textContent = formatPercent(scenario.valueAtRisk.historical99, 1);
+  document.querySelector('#metricCvar95').textContent = formatPercent(scenario.valueAtRisk.parametricCvar95, 1);
+  document.querySelector('#metricHistCvar95').textContent = formatPercent(scenario.valueAtRisk.historicalCvar95, 1);
 }
 
 function renderVerdictSync(sync) {
@@ -524,6 +530,10 @@ function renderVerdictMonteCarlo(scenario) {
   elements.verdictMcMedian.textContent = formatCurrency(scenario.monteCarlo.final.p50);
   elements.verdictMcP5.textContent = formatCurrency(
     quantile(scenario.monteCarlo.finalRealWealths, 0.05),
+  );
+  document.querySelector('#metricMcCvar95').textContent = formatPercent(
+    scenario.monteCarlo.final.cvar95,
+    1,
   );
 }
 
@@ -887,6 +897,7 @@ function buildReport(scenario) {
       valueAtRisk: Object.fromEntries(
         Object.entries(scenario.valueAtRisk).map(([key, value]) => [key, roundMetric(value)]),
       ),
+      monteCarloCvar95: roundMetric(scenario.monteCarlo.final.cvar95),
     },
     monteCarlo: {
       seed: scenario.monteCarlo.seed,
@@ -999,6 +1010,9 @@ ${allocationRows}
 | 99% parametric VaR | ${formatPercent(report.portfolioMetrics.valueAtRisk.parametric99, 1)} |
 | 95% historical VaR | ${formatPercent(report.portfolioMetrics.valueAtRisk.historical95, 1)} |
 | 99% historical VaR | ${formatPercent(report.portfolioMetrics.valueAtRisk.historical99, 1)} |
+| 95% parametric CVaR (Expected Shortfall) | ${formatPercent(report.portfolioMetrics.valueAtRisk.parametricCvar95, 1)} |
+| 95% historical CVaR (Expected Shortfall) | ${formatPercent(report.portfolioMetrics.valueAtRisk.historicalCvar95, 1)} |
+| 95% Monte Carlo CVaR (Expected Shortfall) | ${formatPercent(report.portfolioMetrics.monteCarloCvar95, 1)} |
 
 ## Monte Carlo outcome in today's dollars
 

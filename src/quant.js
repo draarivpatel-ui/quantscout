@@ -478,6 +478,56 @@ export function historicalValueAtRisk(returns, confidence = 0.95) {
   return -quantile(returns, 1 - confidence);
 }
 
+/**
+ * Empirical Conditional Value-at-Risk (Expected Shortfall): the mean loss
+ * across the worst ceil((1 - confidence) * N) observations, expressed as a
+ * positive loss fraction. At confidence 0.95 this averages the worst 5% tail.
+ * The result is always at least as severe as the matching historical VaR in
+ * loss magnitude because the tail mean lies at or beyond the tail quantile.
+ */
+export function conditionalValueAtRisk(returns, confidence = 0.95) {
+  if (!Array.isArray(returns) || returns.length === 0) {
+    throw new RangeError('conditionalValueAtRisk requires a non-empty array');
+  }
+  if (confidence <= 0 || confidence >= 1) {
+    throw new RangeError('confidence must be strictly between 0 and 1');
+  }
+  returns.forEach((value, index) => assertFiniteNumber(value, `returns[${index}]`));
+  const sorted = [...returns].sort((left, right) => left - right);
+  // Subtract a tiny epsilon before ceil so floating-point representation of
+  // (1 - confidence) * N (for example 0.050000000000000044 * 20) does not
+  // push an exact integer tail count up by one.
+  const tailCount = Math.max(1, Math.ceil((1 - confidence) * sorted.length - 1e-9));
+  const tail = sorted.slice(0, tailCount);
+  const tailMean = tail.reduce((sum, value) => sum + value, 0) / tailCount;
+  return -tailMean;
+}
+
+/**
+ * Parametric Conditional Value-at-Risk (Expected Shortfall) under the normal
+ * model: ES_c = sigma * phi(z_c) / (1 - c) - mu, where z_c = Phi^{-1}(c) and
+ * phi is the standard normal PDF. This is the mean loss beyond the parametric
+ * VaR threshold and is always at least as large as parametric VaR at the same
+ * confidence level.
+ */
+export function parametricConditionalValueAtRisk(
+  expectedReturn,
+  volatility,
+  confidence = 0.95,
+) {
+  assertFiniteNumber(expectedReturn, 'expectedReturn');
+  assertFiniteNumber(volatility, 'volatility');
+  assertFiniteNumber(confidence, 'confidence');
+  if (volatility < 0) {
+    throw new RangeError('volatility cannot be negative');
+  }
+  if (confidence <= 0 || confidence >= 1) {
+    throw new RangeError('confidence must be strictly between 0 and 1');
+  }
+  const z = inverseNormalCdf(confidence);
+  return (normalPdf(z) / (1 - confidence)) * volatility - expectedReturn;
+}
+
 export function valueAtRiskSummary({
   expectedReturn,
   volatility,
@@ -488,6 +538,8 @@ export function valueAtRiskSummary({
     parametric99: parametricValueAtRisk(expectedReturn, volatility, 0.99),
     historical95: historicalValueAtRisk(historicalReturns, 0.95),
     historical99: historicalValueAtRisk(historicalReturns, 0.99),
+    parametricCvar95: parametricConditionalValueAtRisk(expectedReturn, volatility, 0.95),
+    historicalCvar95: conditionalValueAtRisk(historicalReturns, 0.95),
   };
 }
 
@@ -1005,6 +1057,7 @@ export function createMonteCarloSimulation({
   let resultYear = 0;
   let finalSummary = null;
   let finalVariance = null;
+  let finalCvar95 = null;
 
   function simulateOnePath() {
     let nominalWealth = initialWealth;
@@ -1081,6 +1134,21 @@ export function createMonteCarloSimulation({
       return;
     }
 
+    if (finalCvar95 === null) {
+      // Terminal simple return per path relative to total real contributions.
+      // With inflation-indexed contributions each monthly contribution is worth
+      // monthlyContribution in today's dollars, so total real contributed
+      // capital is initialWealth + monthlyContribution * months.
+      const totalRealContributions = initialWealth + monthlyContribution * months;
+      const terminalReturns = finalRealWealths.map((wealth) =>
+        totalRealContributions > 0
+          ? (wealth - totalRealContributions) / totalRealContributions
+          : 0,
+      );
+      finalCvar95 = conditionalValueAtRisk(terminalReturns, 0.95);
+      return;
+    }
+
     if (feeOutcomes.length < comparisonFeeRates.length) {
       const index = feeOutcomes.length;
       feeOutcomes.push({
@@ -1103,6 +1171,7 @@ export function createMonteCarloSimulation({
         ...finalSummary,
         standardDeviation: Math.sqrt(finalVariance),
         goalProbability: goalAmount > 0 ? goalReachCountsByYear[years] / paths : null,
+        cvar95: finalCvar95,
       },
       finalRealWealths,
       feeOutcomes,
@@ -1861,6 +1930,9 @@ export function buildCsvRows(report) {
     ['99% parametric VaR', report.portfolioMetrics.valueAtRisk.parametric99],
     ['95% historical VaR', report.portfolioMetrics.valueAtRisk.historical95],
     ['99% historical VaR', report.portfolioMetrics.valueAtRisk.historical99],
+    ['95% parametric CVaR (Expected Shortfall)', report.portfolioMetrics.valueAtRisk.parametricCvar95],
+    ['95% historical CVaR (Expected Shortfall)', report.portfolioMetrics.valueAtRisk.historicalCvar95],
+    ['95% Monte Carlo CVaR (Expected Shortfall)', report.portfolioMetrics.monteCarloCvar95],
   );
   return rows;
 }

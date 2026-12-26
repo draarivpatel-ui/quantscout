@@ -11,14 +11,14 @@
 - **Live portfolio verdict strip:** Sharpe ratio, expected nominal and real return, annualized volatility, Sortino ratio, and Monte Carlo median and 5th-percentile outcomes, computed and painted above the fold on first paint with no placeholder values.
 - **Six-asset educational universe:** US Equities, International Equities, Treasury Bonds, T-Bills, Gold, and Real Estate REITs.
 - **Modern Portfolio Theory:** expected return, covariance-matrix volatility, Sharpe ratio, parametric Sortino ratio, and maximum drawdown utilities.
-- **Value-at-Risk:** 95% and 99% parametric VaR plus 95% and 99% historical VaR from 2005 to 2024 annual returns.
+- **Value-at-Risk and Expected Shortfall:** 95% and 99% parametric VaR plus 95% and 99% historical VaR from 2005 to 2024 annual returns, alongside 95% parametric CVaR (Expected Shortfall), 95% historical CVaR (mean of the worst 5% tail), and 95% Monte Carlo CVaR (mean terminal loss across the worst 5% of seeded paths).
 - **Exact long-only frontier sweep:** target-return portfolios are solved by enumerating active zero-weight sets and checking KKT multipliers for the six-asset problem.
 - **Deterministic Monte Carlo:** 1,000 seeded correlated monthly paths over a 5-30 year horizon, with monthly contribution compounding, recurring fees, inflation-adjusted wealth, P10/P50/P90 percentiles, and goal-achievement probability.
 - **Fee comparison in real dollars:** low-fee and high-fee medians come from the same simulated paths as the wealth chart, in today's dollars.
 - **Held-out history test:** your allocation against a 60/40 portfolio and a small ridge regression model on 1992 to 2025 returns, reported gross and net of a proportional transaction cost of 10 bps per one-way rebalance turnover.
 - **Explainable decision assistant:** transparent concentration, risk-capacity, recurring-fee, short-horizon, and emergency-fund rules with evidence and plain-English explanations.
 - **Interactive dashboard:** auto-normalizing allocation sliders, four student/starter presets, SVG efficient-frontier and Monte Carlo fan charts, fee comparison, keyboard-accessible controls, and JSON/Markdown/CSV report export.
-- **Offline-first:** no external scripts, fonts, images, CDNs, APIs, or package dependencies; includes a service worker and web app manifest when served over HTTP(S).
+- **Offline-first:** no external scripts, fonts, images, CDNs, APIs, or package dependencies; includes a service worker (cache `quantscout-offline-v7`, scoped cache reads, `waitUntil`-guarded cache writes and lifecycle calls) and web app manifest when served over HTTP(S).
 
 ## Run locally
 
@@ -41,7 +41,7 @@ npm test
 npm run check
 ```
 
-`npm test` runs the suite, which contains 151 tests covering covariance and variance math, portfolio ratios, normal-distribution utilities, parametric and historical VaR, maximum drawdown, exact frontier feasibility, seeded Monte Carlo reproducibility, the log-normal moment convention and its sampling-error verification, inflation adjustment, contribution compounding, fee drag in real dollars, cited data, the no-lookahead backtest with proportional transaction costs, first-paint pre-population, decision-assistant rules, WCAG border and brand-mark contrast, mobile touch-target sizes, service-worker cache behavior, and CSV formula-injection safety. `npm run check` verifies JavaScript syntax, zero em or en dashes, zero absolute home paths, zero external runtime URL loads, and DOM ID parity between the scripts and the markup.
+`npm test` runs the suite, which contains 165 tests covering covariance and variance math, portfolio ratios, normal-distribution utilities, parametric and historical VaR, parametric historical and Monte Carlo CVaR (Expected Shortfall) with exact tail-mean arithmetic and CVaR-versus-VaR ordering, maximum drawdown, exact frontier feasibility, seeded Monte Carlo reproducibility, the log-normal moment convention and its sampling-error verification, inflation adjustment, contribution compounding, fee drag in real dollars, cited data, the no-lookahead backtest with proportional transaction costs, first-paint pre-population, decision-assistant rules, WCAG border and brand-mark contrast, mobile touch-target sizes, service-worker cache behavior, and CSV formula-injection safety. `npm run check` verifies JavaScript syntax, zero em or en dashes, zero absolute home paths, zero external runtime URL loads, and DOM ID parity between the scripts and the markup.
 
 ## Project structure
 
@@ -54,7 +54,7 @@ npm run check
 │   ├── monte-carlo-async.js # Time-sliced cancellable Monte Carlo scheduler
 │   └── quant.js            # Dependency-free quantitative finance engine
 ├── tests/
-│   └── quant.test.mjs      # 151 node:test validation tests
+│   └── quant.test.mjs      # 165 node:test validation tests
 ├── scripts/
 │   └── check.mjs           # Static check: syntax, dashes, home paths, URLs, DOM IDs
 ├── sw.js                   # Offline cache service worker
@@ -107,7 +107,7 @@ Limits:
 
 ## Methodology notes
 
-Portfolio expected return is `w′μ`; portfolio variance is `w′Σw`. Parametric VaR is `z_cσ − μ`. Historical VaR is the interpolated lower-tail quantile of the 2005 to 2024 annual observations. The frontier is the efficient segment above the long-only global minimum-variance portfolio.
+Portfolio expected return is `w′μ`; portfolio variance is `w′Σw`. Parametric VaR is `z_cσ − μ`. Parametric CVaR (Expected Shortfall) is `σ · φ(z_c) / (1 − c) − μ`, the mean loss beyond the VaR threshold under the normal model. Historical VaR is the interpolated lower-tail quantile of the 2005 to 2024 annual observations; historical CVaR averages the worst `ceil(0.05 × N)` of those returns. Monte Carlo CVaR averages the worst 5% of simulated terminal returns relative to total contributed capital. In every case CVaR is at least as severe as the matching VaR in loss magnitude. The frontier is the efficient segment above the long-only global minimum-variance portfolio.
 
 Monte Carlo monthly log returns are jointly normal, correlated through a Cholesky factorization of the monthly-scaled log-covariance matrix. Each asset's annual log-return mean A and variance B are solved so its annual simple return matches the stated arithmetic assumptions exactly: `B = ln(1 + sigma^2 / (1 + mu)^2)` and `A = ln(1 + mu) - B/2`, giving `E[R] = mu` and `Var(R) = sigma^2` for `R = exp(X) - 1`. The monthly simple return is `exp(x) - 1` with monthly log mean `A/12` and covariance `SigmaLog/12`. Months are independent, so expected terminal wealth before fees is exactly `(1 + sum_i w_i ((1 + mu_i)^(1/12) - 1))^(12T)`, and the tests verify the simulated mean matches the stated weighted annual assumption within Monte Carlo sampling error. Results are reported in today's dollars: nominal wealth is deflated by the inflation assumption, and default monthly contributions are inflation-indexed so they represent constant real contributions.
 
