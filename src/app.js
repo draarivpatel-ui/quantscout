@@ -8,6 +8,7 @@ import {
   HIGH_ACTIVE_FEE_RATE,
   analyzeDecisionProfile,
   buildCovarianceMatrix,
+  buildCsvRows,
   citedReturnSummary,
   createMonteCarloSimulation,
   efficientFrontier,
@@ -24,6 +25,7 @@ import {
   runHeldOutBacktest,
   runRidgeWalkForward,
   sharpeRatio,
+  toCsv,
 } from './quant.js';
 import { runMonteCarloSimulationBatches, yieldToMainThread } from './monte-carlo-async.js';
 
@@ -159,6 +161,7 @@ const elements = {
   insightList: document.querySelector('#insightList'),
   exportJson: document.querySelector('#exportJson'),
   exportMarkdown: document.querySelector('#exportMarkdown'),
+  exportCsv: document.querySelector('#exportCsv'),
   verdictSharpe: document.querySelector('#verdictSharpe'),
   verdictExpectedReturn: document.querySelector('#verdictExpectedReturn'),
   verdictRealReturn: document.querySelector('#verdictRealReturn'),
@@ -1148,6 +1151,15 @@ function initializeEvents() {
       'quantscout-decision-report.md',
       markdownReport(state.latestReport),
       'text/markdown',
+    );
+  });
+
+  elements.exportCsv.addEventListener('click', () => {
+    if (!state.latestReport) return;
+    downloadFile(
+      'quantscout-decision-report.csv',
+      toCsv(buildCsvRows(state.latestReport)),
+      'text/csv',
     );
   });
 }

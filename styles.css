@@ -8,8 +8,9 @@
   --text: #f4f7fb;
   --text-muted: #b7c3d5;
   --text-soft: #8fa0b8;
-  --border: rgba(177, 196, 224, 0.2);
+  --border: rgba(177, 196, 224, 0.55);
   --border-strong: rgba(194, 211, 235, 0.62);
+  --brand-mark-text: #07111d;
   --accent: #7cc7ff;
   --accent-strong: #a9dcff;
   --accent-contrast: #061320;
@@ -41,8 +42,9 @@ html[data-theme="light"] {
   --text: #111a29;
   --text-muted: #43536a;
   --text-soft: #637189;
-  --border: rgba(40, 61, 91, 0.18);
+  --border: rgba(40, 61, 91, 0.6);
   --border-strong: rgba(40, 61, 91, 0.58);
+  --brand-mark-text: #ffffff;
   --accent: #0a66c2;
   --accent-strong: #084f96;
   --accent-contrast: #ffffff;
@@ -166,6 +168,7 @@ a:hover {
 .brand {
   display: inline-flex;
   align-items: center;
+  min-height: 44px;
   gap: 0.75rem;
   color: var(--text);
 }
@@ -183,7 +186,7 @@ a:hover {
   border-radius: 0.9rem;
   background:
     linear-gradient(135deg, var(--accent), var(--violet));
-  color: #07111d;
+  color: var(--brand-mark-text);
   font-size: 0.86rem;
   font-weight: 950;
   letter-spacing: -0.04em;
@@ -216,7 +219,7 @@ a:hover {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  min-height: 2.45rem;
+  min-height: 44px;
   padding: 0.55rem 0.85rem;
   border: 1px solid var(--border-strong);
   border-radius: 999px;
@@ -621,8 +624,11 @@ main {
 
 input[type="range"] {
   width: 100%;
+  height: 44px;
+  margin: 0;
   accent-color: var(--accent);
   cursor: pointer;
+  background: transparent;
 }
 
 .risk-control input[type="range"] {
@@ -1126,6 +1132,9 @@ input[type="range"] {
 }
 
 .method-grid summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
   cursor: pointer;
   color: var(--text);
   font-weight: 950;

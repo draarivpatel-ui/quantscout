@@ -1804,3 +1804,68 @@ function formatCurrencyForInsight(value) {
     maximumFractionDigits: 0,
   }).format(value);
 }
+
+/**
+ * Escape one CSV cell against OWASP formula injection. Cells whose text
+ * starts with =, +, -, @, tab, or carriage return are prefixed with a single
+ * quote so spreadsheet apps treat them as text. Real numeric cells pass
+ * through unchanged. Cells containing commas, quotes, or newlines are
+ * wrapped in double quotes per RFC 4180.
+ */
+export function csvCell(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return String(value);
+  }
+  let text = String(value);
+  if (/^[=+\-@\t\r]/.test(text)) {
+    text = `'${text}`;
+  }
+  if (/[",\n\r]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+/**
+ * Build the row array for the one-click CSV export: portfolio weights and
+ * key risk metrics from a report object produced by the app.
+ */
+export function buildCsvRows(report) {
+  const rows = [
+    ['QuantScout decision report'],
+    ['Generated', report.generatedAt],
+    ['Disclaimer', report.disclaimer],
+    [],
+    ['Allocation'],
+    ['Asset class', 'Allocation percent', 'Model expected return', 'Model volatility'],
+  ];
+  for (const asset of report.assetAssumptions) {
+    rows.push([
+      asset.name,
+      report.allocationPercent[asset.id],
+      asset.expectedReturn,
+      asset.volatility,
+    ]);
+  }
+  rows.push(
+    [],
+    ['Key metrics'],
+    ['Metric', 'Value'],
+    ['Expected return', report.portfolioMetrics.expectedReturn],
+    ['Expected real return', report.portfolioMetrics.realReturn],
+    ['Volatility', report.portfolioMetrics.volatility],
+    ['Sharpe ratio', report.portfolioMetrics.sharpe],
+    ['Sortino ratio', report.portfolioMetrics.sortino],
+    ['Historical max drawdown', report.portfolioMetrics.historicalMaxDrawdown],
+    ['95% parametric VaR', report.portfolioMetrics.valueAtRisk.parametric95],
+    ['99% parametric VaR', report.portfolioMetrics.valueAtRisk.parametric99],
+    ['95% historical VaR', report.portfolioMetrics.valueAtRisk.historical95],
+    ['99% historical VaR', report.portfolioMetrics.valueAtRisk.historical99],
+  );
+  return rows;
+}
+
+/** Serialize rows to RFC 4180 CSV text with CRLF line endings. */
+export function toCsv(rows) {
+  return `${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
+}

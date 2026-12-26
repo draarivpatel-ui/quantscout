@@ -18,11 +18,13 @@ import {
   analyzeDecisionProfile,
   backtestWeights,
   buildCovarianceMatrix,
+  buildCsvRows,
   choleskyDecomposition,
   citedReturnSummary,
   compareFeeDrag,
   createMonteCarloSimulation,
   createSeededRandom,
+  csvCell,
   dot,
   efficientFrontier,
   feeDragFromSimulation,
@@ -50,6 +52,7 @@ import {
   sharpeRatio,
   simulateMonteCarlo,
   solveLinearSystem,
+  toCsv,
 } from '../src/quant.js';
 import { runMonteCarloSimulationBatches } from '../src/monte-carlo-async.js';
 
@@ -1319,7 +1322,7 @@ test('pre-populated assistant summary matches the default decision profile', () 
   assert.equal(match[1], decision.summary);
 });
 
-test('WCAG 1.4.11 border contrast, live status role, and v5 navigation-only SW hold', () => {
+test('WCAG 1.4.11 border contrast, live status role, and v6 navigation-only SW hold', () => {
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
@@ -1351,14 +1354,166 @@ test('WCAG 1.4.11 border contrast, live status role, and v5 navigation-only SW h
   const blend = (rgba, bg) => [0, 1, 2].map((i) => rgba[i] * rgba[3] + bg[i] * (1 - rgba[3]));
 
   for (const [label, block] of [['dark', rootBlock], ['light', lightBlock]]) {
-    const border = parseRgba(block, '--border-strong');
-    for (const bgToken of ['--bg', '--bg-elevated', '--surface-strong']) {
-      const bg = parseHex(block, bgToken);
-      const r = ratio(blend(border, bg), bg);
-      assert.ok(r >= 3.0, `${label} --border-strong vs ${bgToken} contrast ${r.toFixed(2)} < 3.0`);
+    for (const borderToken of ['--border', '--border-strong']) {
+      const border = parseRgba(block, borderToken);
+      for (const bgToken of ['--bg', '--bg-elevated', '--surface-strong']) {
+        const bg = parseHex(block, bgToken);
+        const r = ratio(blend(border, bg), bg);
+        assert.ok(r >= 3.0, `${label} ${borderToken} vs ${bgToken} contrast ${r.toFixed(2)} < 3.0`);
+      }
     }
   }
   assert.ok(/id="calculationStatus"[^>]*role="status"[^>]*aria-live="polite"/.test(html), 'status pill must expose polite status role');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v5`"), 'SW cache version bumped to v5');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v6`"), 'SW cache version bumped to v6');
   assert.ok(sw.includes("event.request.mode === 'navigate'"), 'SW fallback restricted to navigations');
+  assert.ok(sw.includes('ignoreSearch: true'), 'SW cache.match uses ignoreSearch for query-string navigations');
+});
+
+test('brand-mark QS text contrast is at least 4.5:1 across all gradient stops in both themes', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const rootBlock = /:root\s*\{([\s\S]*?)\}/.exec(css)[1];
+  const lightBlock = /html\[data-theme="light"\]\s*\{([\s\S]*?)\}/.exec(css)[1];
+
+  const parseHex = (block, name) => {
+    const m = new RegExp(`${name}:\\s*#([0-9a-fA-F]{6})`).exec(block);
+    assert.ok(m, `missing hex token ${name}`);
+    return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+  };
+  const lum = (rgb) => {
+    const lin = rgb.map((v) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+  };
+  const ratio = (a, b) => {
+    const la = lum(a);
+    const lb = lum(b);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+  };
+
+  for (const [label, block] of [['dark', rootBlock], ['light', lightBlock]]) {
+    const text = parseHex(block, '--brand-mark-text');
+    const accent = parseHex(block, '--accent');
+    const violet = parseHex(block, '--violet');
+    // Check contrast at both gradient stops and the midpoint.
+    const mid = [0, 1, 2].map((i) => Math.round((accent[i] + violet[i]) / 2));
+    for (const [stopName, stop] of [['accent', accent], ['midpoint', mid], ['violet', violet]]) {
+      const r = ratio(text, stop);
+      assert.ok(r >= 4.5, `${label} brand-mark text vs gradient ${stopName} contrast ${r.toFixed(2)} < 4.5`);
+    }
+  }
+});
+
+test('mobile touch targets meet the 44px minimum for brand, theme toggle, sliders, and summaries', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+
+  // Brand link must be at least 44px tall.
+  const brandBlock = /\.brand\s*\{([\s\S]*?)\}/.exec(css)[1];
+  assert.ok(/min-height:\s*44px/.test(brandBlock), '.brand needs min-height: 44px');
+
+  // Theme toggle must be at least 44px tall.
+  const toggleBlock = /\.theme-toggle\s*\{([\s\S]*?)\}/.exec(css)[1];
+  assert.ok(/min-height:\s*44px/.test(toggleBlock), '.theme-toggle needs min-height: 44px');
+
+  // Range inputs must be 44px tall for an adequate hit area.
+  const rangeBlock = /input\[type="range"\]\s*\{([\s\S]*?)\}/.exec(css)[1];
+  assert.ok(/height:\s*44px/.test(rangeBlock), 'input[type="range"] needs height: 44px');
+
+  // Methodology summary elements must be at least 44px tall.
+  const summaryBlock = /\.method-grid summary\s*\{([\s\S]*?)\}/.exec(css)[1];
+  assert.ok(/min-height:\s*44px/.test(summaryBlock), '.method-grid summary needs min-height: 44px');
+});
+
+test('CSV export button exists in markup and is wired in app.js', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  assert.ok(/id="exportCsv"/.test(html), 'index.html must contain #exportCsv button');
+  assert.ok(app.includes("querySelector('#exportCsv')"), 'app.js must look up #exportCsv');
+  assert.ok(app.includes('buildCsvRows'), 'app.js must import buildCsvRows');
+  assert.ok(app.includes('toCsv'), 'app.js must import toCsv');
+  assert.ok(app.includes("'text/csv'"), 'app.js must download with text/csv MIME type');
+});
+
+test('csvCell escapes OWASP formula-injection leading characters with a single quote', () => {
+  assert.equal(csvCell('=SUM(A1:A2)'), "'=SUM(A1:A2)");
+  assert.equal(csvCell('+cmd'), "'+cmd");
+  assert.equal(csvCell('-2+3'), "'-2+3");
+  assert.equal(csvCell('@rust'), "'@rust");
+  assert.equal(csvCell('\ttab'), "'\ttab");
+  // Carriage return is both a formula trigger and an RFC 4180 special char,
+  // so it gets the single-quote prefix and double-quote wrapping.
+  assert.equal(csvCell('\rreturn'), '"\'\rreturn"');
+});
+
+test('csvCell preserves real numeric cells unchanged', () => {
+  assert.equal(csvCell(0.0543), '0.0543');
+  assert.equal(csvCell(-0.159), '-0.159');
+  assert.equal(csvCell(0), '0');
+  assert.equal(csvCell(10000), '10000');
+  assert.equal(csvCell(3.14159), '3.14159');
+});
+
+test('csvCell leaves safe strings untouched and RFC 4180 escapes commas and quotes', () => {
+  assert.equal(csvCell('US Equities'), 'US Equities');
+  assert.equal(csvCell('hello world'), 'hello world');
+  assert.equal(csvCell('a,b'), '"a,b"');
+  assert.equal(csvCell('say "hi"'), '"say ""hi"""');
+  assert.equal(csvCell('line1\nline2'), '"line1\nline2"');
+});
+
+test('csvCell handles null, undefined, and non-finite numbers as safe strings', () => {
+  assert.equal(csvCell(null), 'null');
+  assert.equal(csvCell(undefined), 'undefined');
+  assert.equal(csvCell(NaN), 'NaN');
+  assert.equal(csvCell(Infinity), 'Infinity');
+});
+
+test('toCsv serializes rows with CRLF line endings and trailing newline', () => {
+  const csv = toCsv([['a', 'b'], ['1', '2']]);
+  assert.equal(csv, 'a,b\r\n1,2\r\n');
+});
+
+test('toCsv applies formula-injection escaping across every cell', () => {
+  const csv = toCsv([['=evil', 42], ['safe', '-3']]);
+  const lines = csv.split('\r\n').filter(Boolean);
+  assert.equal(lines[0], "'=evil,42");
+  assert.equal(lines[1], "safe,'-3");
+});
+
+test('buildCsvRows produces allocation and key-metrics sections from a report', () => {
+  const report = {
+    generatedAt: '2026-12-26T00:00:00.000Z',
+    disclaimer: 'Educational model only.',
+    allocationPercent: { usEquities: 32, internationalEquities: 16, treasuryBonds: 24, treasuryBills: 10, gold: 8, realEstateReits: 10 },
+    assetAssumptions: ASSET_CLASSES.map((asset) => ({
+      id: asset.id,
+      name: asset.name,
+      expectedReturn: asset.expectedReturn,
+      volatility: asset.volatility,
+    })),
+    portfolioMetrics: {
+      expectedReturn: 0.0543,
+      realReturn: 0.0285,
+      volatility: 0.0995,
+      sharpe: 0.3,
+      sortino: 0.42,
+      historicalMaxDrawdown: 0.17,
+      valueAtRisk: { parametric95: 0.109, parametric99: 0.177, historical95: 0.15, historical99: 0.166 },
+    },
+  };
+  const rows = buildCsvRows(report);
+  const flat = rows.flat().map(String);
+  assert.ok(flat.includes('Allocation'), 'rows include Allocation section header');
+  assert.ok(flat.includes('Key metrics'), 'rows include Key metrics section header');
+  assert.ok(flat.includes('Sharpe ratio'), 'rows include Sharpe ratio metric');
+  assert.ok(flat.includes('US Equities'), 'rows include asset names');
+  // Every asset class appears exactly once in the allocation section.
+  for (const asset of ASSET_CLASSES) {
+    assert.equal(flat.filter((cell) => cell === asset.name).length, 1, `${asset.name} appears once`);
+  }
+  // Serializing the rows does not throw and produces CRLF-terminated output.
+  const csv = toCsv(rows);
+  assert.ok(csv.endsWith('\r\n'), 'CSV ends with CRLF');
+  assert.ok(csv.includes('Sharpe ratio'), 'CSV text includes metric labels');
 });

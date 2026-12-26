@@ -17,7 +17,7 @@
 - **Fee comparison in real dollars:** low-fee and high-fee medians come from the same simulated paths as the wealth chart, in today's dollars.
 - **Held-out history test:** your allocation against a 60/40 portfolio and a small ridge regression model on 1992 to 2025 returns, reported gross and net of a proportional transaction cost of 10 bps per one-way rebalance turnover.
 - **Explainable decision assistant:** transparent concentration, risk-capacity, recurring-fee, short-horizon, and emergency-fund rules with evidence and plain-English explanations.
-- **Interactive dashboard:** auto-normalizing allocation sliders, four student/starter presets, SVG efficient-frontier and Monte Carlo fan charts, fee comparison, keyboard-accessible controls, and JSON/Markdown report export.
+- **Interactive dashboard:** auto-normalizing allocation sliders, four student/starter presets, SVG efficient-frontier and Monte Carlo fan charts, fee comparison, keyboard-accessible controls, and JSON/Markdown/CSV report export.
 - **Offline-first:** no external scripts, fonts, images, CDNs, APIs, or package dependencies; includes a service worker and web app manifest when served over HTTP(S).
 
 ## Run locally
@@ -41,7 +41,7 @@ npm test
 npm run check
 ```
 
-`npm test` runs the suite, which contains 141 tests covering covariance and variance math, portfolio ratios, normal-distribution utilities, parametric and historical VaR, maximum drawdown, exact frontier feasibility, seeded Monte Carlo reproducibility, the log-normal moment convention and its sampling-error verification, inflation adjustment, contribution compounding, fee drag in real dollars, cited data, the no-lookahead backtest with proportional transaction costs, first-paint pre-population, and decision-assistant rules. `npm run check` verifies JavaScript syntax, zero em or en dashes, zero absolute home paths, zero external runtime URL loads, and DOM ID parity between the scripts and the markup.
+`npm test` runs the suite, which contains 151 tests covering covariance and variance math, portfolio ratios, normal-distribution utilities, parametric and historical VaR, maximum drawdown, exact frontier feasibility, seeded Monte Carlo reproducibility, the log-normal moment convention and its sampling-error verification, inflation adjustment, contribution compounding, fee drag in real dollars, cited data, the no-lookahead backtest with proportional transaction costs, first-paint pre-population, decision-assistant rules, WCAG border and brand-mark contrast, mobile touch-target sizes, service-worker cache behavior, and CSV formula-injection safety. `npm run check` verifies JavaScript syntax, zero em or en dashes, zero absolute home paths, zero external runtime URL loads, and DOM ID parity between the scripts and the markup.
 
 ## Project structure
 
@@ -54,7 +54,7 @@ npm run check
 │   ├── monte-carlo-async.js # Time-sliced cancellable Monte Carlo scheduler
 │   └── quant.js            # Dependency-free quantitative finance engine
 ├── tests/
-│   └── quant.test.mjs      # 141 node:test validation tests
+│   └── quant.test.mjs      # 151 node:test validation tests
 ├── scripts/
 │   └── check.mjs           # Static check: syntax, dashes, home paths, URLs, DOM IDs
 ├── sw.js                   # Offline cache service worker
