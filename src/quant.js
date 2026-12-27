@@ -1934,6 +1934,38 @@ export function buildCsvRows(report) {
     ['95% historical CVaR (Expected Shortfall)', report.portfolioMetrics.valueAtRisk.historicalCvar95],
     ['95% Monte Carlo CVaR (Expected Shortfall)', report.portfolioMetrics.monteCarloCvar95],
   );
+  if (report.rebalanceComparator) {
+    const comparator = report.rebalanceComparator;
+    rows.push(
+      [],
+      ['Rebalancing and fee-drag comparator', comparator.window],
+      ['Policy', 'Growth of one dollar', 'CAGR', 'Max drawdown'],
+      [
+        'Annual rebalancing',
+        comparator.annualRebalanced.terminalGrowthOfOne,
+        comparator.annualRebalanced.cagr,
+        comparator.annualRebalanced.maxDrawdown,
+      ],
+      [
+        'Buy-and-hold drift',
+        comparator.buyAndHold.terminalGrowthOfOne,
+        comparator.buyAndHold.cagr,
+        comparator.buyAndHold.maxDrawdown,
+      ],
+      ['Equity weight drift (percentage points)', comparator.equityWeightDrift * 100],
+      [],
+      ['Fee drag projection', `${comparator.feeDragProjection.horizonYears} years at ${comparator.feeDragProjection.annualGrowthRate} CAGR`],
+      ['Fee rate', 'Terminal wealth', 'Drag in dollars', 'Share of ending wealth'],
+    );
+    for (const outcome of comparator.feeDragProjection.outcomes) {
+      rows.push([
+        outcome.annualFeeRate,
+        outcome.terminalWealth,
+        outcome.feeDragDollars,
+        outcome.percentOfEndingWealth,
+      ]);
+    }
+  }
   return rows;
 }
 
@@ -2134,4 +2166,172 @@ export function decodeWeightsFromHash(hash, assets = ASSET_CLASSES) {
 
   if (total <= 0) return null;
   return result;
+}
+
+// --- Fee-Drag & Rebalancing Policy Comparator (v9) ---
+
+// Expense ratios compared in the v9 comparator: a 0.05% index ETF, a 0.75%
+// active fund, and the user-configured fee from the scenario inputs.
+export const INDEX_ETF_FEE_RATE = 0.0005;
+export const ACTIVE_FUND_FEE_RATE = 0.0075;
+
+// The comparator replays the same held-out window as the backtest: 1992 to
+// 2025, every row taken from the bundled CITED_RETURNS table.
+export const REBALANCE_WINDOW = Object.freeze({
+  firstYear: BACKTEST_SETTINGS.firstHeldOutYear,
+  lastYear: BACKTEST_SETTINGS.lastHeldOutYear,
+});
+
+const REBALANCE_IDS = Object.freeze(['usEquities', 'treasuryBonds', 'treasuryBills', 'gold']);
+
+/**
+ * Compare annual rebalancing against buy-and-hold drift on the cited annual
+ * return series. The six-asset portfolio is mapped onto the four cited series
+ * exactly like the regime stress test, so international equities and REITs
+ * use the S&P 500 column. Annual rebalancing resets the weights to the target
+ * mix every year; buy-and-hold lets each asset compound on its own so the
+ * weights drift. Every number comes from CITED_RETURNS: terminal wealth,
+ * CAGR, max drawdown, and the final equity weight drift are exact, with
+ * nothing simulated or fabricated.
+ */
+export function compareRebalancingPolicies(weights, options = {}) {
+  const {
+    firstYear = REBALANCE_WINDOW.firstYear,
+    lastYear = REBALANCE_WINDOW.lastYear,
+  } = options;
+  const startIndex = CITED_YEARS.indexOf(firstYear);
+  const endIndex = CITED_YEARS.indexOf(lastYear);
+  if (startIndex < 0 || endIndex < startIndex) {
+    throw new RangeError(`rebalancing window ${firstYear}-${lastYear} is outside the cited table`);
+  }
+  const mapped = stressTestWeights(weights);
+  const yearCount = endIndex - startIndex + 1;
+
+  // Annual rebalancing: the portfolio return each year is the weighted sum of
+  // the cited asset returns at the fixed target weights.
+  const rebalancedWealth = [1];
+  let rebalancedTotal = 1;
+  for (let index = startIndex; index <= endIndex; index += 1) {
+    let annualReturn = 0;
+    for (const id of REBALANCE_IDS) {
+      annualReturn += mapped[id] * CITED_RETURNS[id][index];
+    }
+    rebalancedTotal *= 1 + annualReturn;
+    rebalancedWealth.push(rebalancedTotal);
+  }
+
+  // Buy and hold: each asset compounds on its own cited series and the weights
+  // drift with relative performance. No rebalancing trades occur.
+  const assetValues = REBALANCE_IDS.map((id) => mapped[id]);
+  const buyAndHoldWealth = [1];
+  for (let index = startIndex; index <= endIndex; index += 1) {
+    for (let assetIndex = 0; assetIndex < REBALANCE_IDS.length; assetIndex += 1) {
+      assetValues[assetIndex] *= 1 + CITED_RETURNS[REBALANCE_IDS[assetIndex]][index];
+    }
+    buyAndHoldWealth.push(assetValues.reduce((sum, value) => sum + value, 0));
+  }
+  const driftTotal = assetValues.reduce((sum, value) => sum + value, 0);
+  const finalDriftWeights = Object.fromEntries(
+    REBALANCE_IDS.map((id, assetIndex) => [id, assetValues[assetIndex] / driftTotal]),
+  );
+
+  const summarize = (series) => {
+    const terminalWealth = series[series.length - 1];
+    return {
+      wealthSeries: series,
+      terminalWealth,
+      cagr: Math.pow(terminalWealth, 1 / yearCount) - 1,
+      maxDrawdown: maxDrawdown(series).maxDrawdown,
+    };
+  };
+
+  const initialEquityWeight = mapped.usEquities;
+  const finalEquityWeight = finalDriftWeights.usEquities;
+  return {
+    firstYear,
+    lastYear,
+    yearCount,
+    mappedAllocation: mapped,
+    annualRebalanced: { ...summarize(rebalancedWealth), finalWeights: { ...mapped } },
+    buyAndHold: { ...summarize(buyAndHoldWealth), finalWeights: finalDriftWeights },
+    initialEquityWeight,
+    finalEquityWeight,
+    equityWeightDrift: finalEquityWeight - initialEquityWeight,
+    basis: 'annual cited returns; international equities and REITs mapped to the S&P 500 series',
+  };
+}
+
+/**
+ * Project terminal wealth over a chosen horizon at a constant annual growth
+ * rate with an annual expense ratio deducted from each year's return. The
+ * additive fee convention matches the Monte Carlo engine (the fee is
+ * subtracted from the period return). The result is exact and deterministic:
+ * terminal = initialWealth * (1 + annualGrowthRate - annualFeeRate) ^ years.
+ */
+export function projectWealthWithFee({
+  initialWealth = 10000,
+  annualGrowthRate,
+  years,
+  annualFeeRate = 0,
+} = {}) {
+  assertFiniteNumber(initialWealth, 'initialWealth');
+  assertFiniteNumber(annualGrowthRate, 'annualGrowthRate');
+  assertFiniteNumber(years, 'years');
+  assertFiniteNumber(annualFeeRate, 'annualFeeRate');
+  if (initialWealth < 0) throw new RangeError('initialWealth cannot be negative');
+  if (years < 0) throw new RangeError('years cannot be negative');
+  if (annualFeeRate < 0) throw new RangeError('annualFeeRate cannot be negative');
+  if (annualGrowthRate - annualFeeRate <= -1) {
+    throw new RangeError('net annual growth must stay above -100%');
+  }
+  const terminalWealth = initialWealth * Math.pow(1 + annualGrowthRate - annualFeeRate, years);
+  return { initialWealth, annualGrowthRate, years, annualFeeRate, terminalWealth };
+}
+
+/**
+ * Compounded expense-ratio fee drag over a chosen horizon. Each fee rate is
+ * projected against the same zero-fee baseline, so the drag in dollars and
+ * the share of ending wealth consumed are exact. Duplicate fee rates are
+ * collapsed, keeping first-seen order. Higher fees strictly lower terminal
+ * wealth whenever the net growth factor is positive and the horizon is
+ * positive.
+ */
+export function compareExpenseRatioDrag({
+  initialWealth = 10000,
+  annualGrowthRate,
+  years,
+  feeRates = [INDEX_ETF_FEE_RATE, ACTIVE_FUND_FEE_RATE],
+} = {}) {
+  if (!Array.isArray(feeRates) || feeRates.length === 0) {
+    throw new RangeError('feeRates must be a non-empty array');
+  }
+  const uniqueRates = [...new Set(feeRates)];
+  for (const rate of uniqueRates) {
+    assertFiniteNumber(rate, 'feeRate');
+    if (rate < 0) throw new RangeError('fee rates cannot be negative');
+  }
+  const baseline = projectWealthWithFee({ initialWealth, annualGrowthRate, years, annualFeeRate: 0 });
+  const outcomes = uniqueRates.map((rate) => {
+    const projected = projectWealthWithFee({
+      initialWealth,
+      annualGrowthRate,
+      years,
+      annualFeeRate: rate,
+    });
+    const feeDragDollars = baseline.terminalWealth - projected.terminalWealth;
+    return {
+      annualFeeRate: rate,
+      terminalWealth: projected.terminalWealth,
+      feeDragDollars,
+      percentOfEndingWealth:
+        baseline.terminalWealth === 0 ? 0 : feeDragDollars / baseline.terminalWealth,
+    };
+  });
+  return {
+    initialWealth,
+    annualGrowthRate,
+    years,
+    baselineTerminalWealth: baseline.terminalWealth,
+    outcomes,
+  };
 }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import {
+  ACTIVE_FUND_FEE_RATE,
   ASSET_CLASSES,
   BACKTEST_SETTINGS,
   CITED_RETURNS,
@@ -13,8 +14,10 @@ import {
   HISTORICAL_YEARS,
   HIGH_ACTIVE_FEE_RATE,
   ILLUSTRATIVE_HISTORY_IDS,
+  INDEX_ETF_FEE_RATE,
   LOW_INDEX_FEE_RATE,
   REAL_DOLLAR_BASIS,
+  REBALANCE_WINDOW,
   STRESS_REGIMES,
   analyzeDecisionProfile,
   backtestWeights,
@@ -22,7 +25,9 @@ import {
   buildCsvRows,
   choleskyDecomposition,
   citedReturnSummary,
+  compareExpenseRatioDrag,
   compareFeeDrag,
+  compareRebalancingPolicies,
   conditionalValueAtRisk,
   createMonteCarloSimulation,
   createSeededRandom,
@@ -50,6 +55,7 @@ import {
   portfolioExpectedReturn,
   portfolioVariance,
   portfolioVolatility,
+  projectWealthWithFee,
   quantile,
   regimeStressTest,
   ridgeAllocationForYear,
@@ -1333,7 +1339,7 @@ test('pre-populated assistant summary matches the default decision profile', () 
   assert.equal(match[1], decision.summary);
 });
 
-test('WCAG 1.4.11 border contrast, live status role, and v8 navigation-only SW hold', () => {
+test('WCAG 1.4.11 border contrast, live status role, and v9 navigation-only SW hold', () => {
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
@@ -1375,7 +1381,7 @@ test('WCAG 1.4.11 border contrast, live status role, and v8 navigation-only SW h
     }
   }
   assert.ok(/id="calculationStatus"[^>]*role="status"[^>]*aria-live="polite"/.test(html), 'status pill must expose polite status role');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v8`"), 'SW cache version bumped to v8');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v9`"), 'SW cache version bumped to v9');
   assert.ok(sw.includes("event.request.mode === 'navigate'"), 'SW fallback restricted to navigations');
   assert.ok(sw.includes('ignoreSearch: true'), 'SW cache.match uses ignoreSearch for query-string navigations');
 });
@@ -1741,12 +1747,12 @@ test('buildCsvRows includes CVaR metrics in the key metrics section', () => {
 
 // --- Service worker behavioral tests ---
 
-test('sw.js v8: cache name, waitUntil wrapping, scoped reads, synchronous cache.put guard', () => {
+test('sw.js v9: cache name, waitUntil wrapping, scoped reads, synchronous cache.put guard', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
 
-  // Cache name is v8.
-  assert.ok(sw.includes("`${CACHE_PREFIX}v8`"), 'SW cache name is quantscout-offline-v8');
-  assert.ok(!sw.includes("`${CACHE_PREFIX}v7`"), 'SW no longer references v7');
+  // Cache name is v9.
+  assert.ok(sw.includes("`${CACHE_PREFIX}v9`"), 'SW cache name is quantscout-offline-v9');
+  assert.ok(!sw.includes("`${CACHE_PREFIX}v8`"), 'SW no longer references v8');
 
   // skipWaiting is inside install waitUntil chain.
   const installMatch = sw.match(/addEventListener\('install',[\s\S]*?\}\);/);
@@ -2043,4 +2049,373 @@ test('encodeWeightsToHash emits values rounded to two decimal places', () => {
   assert.ok(decoded !== null);
   // Each value is 33.33 after rounding.
   approximately(decoded.usEquities, 33.33, 0.001);
+});
+
+// --- v9: Fee-Drag & Rebalancing Policy Comparator ---
+
+const V9_DEFAULT_WEIGHTS = {
+  usEquities: 32,
+  internationalEquities: 16,
+  treasuryBonds: 24,
+  treasuryBills: 10,
+  gold: 8,
+  realEstateReits: 10,
+};
+
+// Mapped onto the four cited series: 58% US equities, 24% bonds, 10% bills, 8% gold.
+const V9_MAPPED = { usEquities: 0.58, treasuryBonds: 0.24, treasuryBills: 0.1, gold: 0.08 };
+
+function v9CitedIndex(year) {
+  const index = CITED_YEARS.indexOf(year);
+  assert.ok(index >= 0, `${year} must be inside the cited table`);
+  return index;
+}
+
+test('v9 fee constants are the 0.05% index ETF and 0.75% active fund expense ratios', () => {
+  assert.equal(INDEX_ETF_FEE_RATE, 0.0005);
+  assert.equal(ACTIVE_FUND_FEE_RATE, 0.0075);
+});
+
+test('v9 rebalance window is the 1992-2025 held-out span from the backtest settings', () => {
+  assert.equal(REBALANCE_WINDOW.firstYear, 1992);
+  assert.equal(REBALANCE_WINDOW.lastYear, 2025);
+  assert.equal(REBALANCE_WINDOW.firstYear, BACKTEST_SETTINGS.firstHeldOutYear);
+  assert.equal(REBALANCE_WINDOW.lastYear, BACKTEST_SETTINGS.lastHeldOutYear);
+});
+
+test('v9 comparator maps six-asset weights onto the four cited series summing to one', () => {
+  const comparison = compareRebalancingPolicies(V9_DEFAULT_WEIGHTS);
+  assert.deepEqual(comparison.mappedAllocation, V9_MAPPED);
+  const total = Object.values(comparison.mappedAllocation).reduce((sum, value) => sum + value, 0);
+  approximately(total, 1, 1e-12);
+  assert.deepEqual(Object.keys(comparison.mappedAllocation).sort(), ['gold', 'treasuryBills', 'treasuryBonds', 'usEquities']);
+  assert.equal(comparison.firstYear, 1992);
+  assert.equal(comparison.lastYear, 2025);
+  assert.equal(comparison.yearCount, 34);
+});
+
+test('v9 annual rebalancing terminal wealth matches exact cited compounding', () => {
+  const comparison = compareRebalancingPolicies(V9_DEFAULT_WEIGHTS);
+  let expected = 1;
+  for (let year = 1992; year <= 2025; year += 1) {
+    const index = v9CitedIndex(year);
+    const annualReturn =
+      V9_MAPPED.usEquities * CITED_RETURNS.usEquities[index] +
+      V9_MAPPED.treasuryBonds * CITED_RETURNS.treasuryBonds[index] +
+      V9_MAPPED.treasuryBills * CITED_RETURNS.treasuryBills[index] +
+      V9_MAPPED.gold * CITED_RETURNS.gold[index];
+    expected *= 1 + annualReturn;
+  }
+  approximately(comparison.annualRebalanced.terminalWealth, expected, 1e-12);
+  // Wealth series starts at 1 and has one entry per year plus the start.
+  assert.equal(comparison.annualRebalanced.wealthSeries.length, 35);
+  assert.equal(comparison.annualRebalanced.wealthSeries[0], 1);
+  approximately(
+    comparison.annualRebalanced.wealthSeries[35 - 1],
+    comparison.annualRebalanced.terminalWealth,
+    1e-12,
+  );
+});
+
+test('v9 buy-and-hold terminal wealth equals the sum of per-asset compounded growth', () => {
+  const comparison = compareRebalancingPolicies(V9_DEFAULT_WEIGHTS);
+  const growth = (series) => {
+    let value = 1;
+    for (let year = 1992; year <= 2025; year += 1) {
+      value *= 1 + series[v9CitedIndex(year)];
+    }
+    return value;
+  };
+  const expected =
+    V9_MAPPED.usEquities * growth(CITED_RETURNS.usEquities) +
+    V9_MAPPED.treasuryBonds * growth(CITED_RETURNS.treasuryBonds) +
+    V9_MAPPED.treasuryBills * growth(CITED_RETURNS.treasuryBills) +
+    V9_MAPPED.gold * growth(CITED_RETURNS.gold);
+  approximately(comparison.buyAndHold.terminalWealth, expected, 1e-12);
+});
+
+test('v9 CAGR and max drawdown are consistent with each wealth series', () => {
+  const comparison = compareRebalancingPolicies(V9_DEFAULT_WEIGHTS);
+  for (const policy of [comparison.annualRebalanced, comparison.buyAndHold]) {
+    const years = comparison.yearCount;
+    approximately(policy.cagr, Math.pow(policy.terminalWealth, 1 / years) - 1, 1e-12);
+    approximately(policy.maxDrawdown, maxDrawdown(policy.wealthSeries).maxDrawdown, 1e-12);
+    assert.ok(policy.maxDrawdown >= 0 && policy.maxDrawdown < 1);
+  }
+});
+
+test('v9 single-asset portfolio makes rebalancing and buy-and-hold identical with zero drift', () => {
+  for (const id of ['usEquities', 'treasuryBonds', 'treasuryBills', 'gold']) {
+    const weights = { usEquities: 0, internationalEquities: 0, treasuryBonds: 0, treasuryBills: 0, gold: 0, realEstateReits: 0 };
+    weights[id] = 100;
+    const comparison = compareRebalancingPolicies(weights);
+    approximately(
+      comparison.annualRebalanced.terminalWealth,
+      comparison.buyAndHold.terminalWealth,
+      1e-12,
+      `${id} policies must match`,
+    );
+    approximately(comparison.equityWeightDrift, 0, 1e-12, `${id} drift must be zero`);
+    for (const [key, value] of Object.entries(comparison.buyAndHold.finalWeights)) {
+      approximately(value, key === id ? 1 : 0, 1e-12, `${id} final weight ${key}`);
+    }
+  }
+});
+
+test('v9 buy-and-hold final weights are valid probabilities and drift stays in bounds', () => {
+  const comparison = compareRebalancingPolicies(V9_DEFAULT_WEIGHTS);
+  const finalWeights = Object.values(comparison.buyAndHold.finalWeights);
+  for (const value of finalWeights) {
+    assert.ok(value >= 0 && value <= 1, `final weight ${value} must be a probability`);
+  }
+  approximately(finalWeights.reduce((sum, value) => sum + value, 0), 1, 1e-12);
+  // Drift cannot move the equity weight below 0 or above 1.
+  assert.ok(comparison.equityWeightDrift >= -comparison.initialEquityWeight - 1e-12);
+  assert.ok(comparison.equityWeightDrift <= 1 - comparison.initialEquityWeight + 1e-12);
+  approximately(
+    comparison.finalEquityWeight,
+    comparison.initialEquityWeight + comparison.equityWeightDrift,
+    1e-12,
+  );
+});
+
+test('v9 equity drift rises when equities outperform bills over the window', () => {
+  // 50% US equities and 50% T-bills: the S&P 500 compounded far above bills
+  // from 1992 to 2025, so buy-and-hold drift must push the equity weight up.
+  const comparison = compareRebalancingPolicies({
+    usEquities: 50,
+    internationalEquities: 0,
+    treasuryBonds: 0,
+    treasuryBills: 50,
+    gold: 0,
+    realEstateReits: 0,
+  });
+  assert.ok(comparison.equityWeightDrift > 0, 'equity weight must drift up');
+  assert.ok(comparison.finalEquityWeight > 0.5);
+  assert.ok(comparison.finalEquityWeight <= 1);
+  // Annual rebalancing keeps the equity weight pinned at 50%.
+  approximately(comparison.annualRebalanced.finalWeights.usEquities, 0.5, 1e-12);
+});
+
+test('v9 comparator rejects windows outside the cited table and accepts custom windows', () => {
+  assert.throws(() => compareRebalancingPolicies(V9_DEFAULT_WEIGHTS, { firstYear: 1900 }), RangeError);
+  assert.throws(() => compareRebalancingPolicies(V9_DEFAULT_WEIGHTS, { lastYear: 2100 }), RangeError);
+  assert.throws(
+    () => compareRebalancingPolicies(V9_DEFAULT_WEIGHTS, { firstYear: 2000, lastYear: 1990 }),
+    RangeError,
+  );
+  const custom = compareRebalancingPolicies(V9_DEFAULT_WEIGHTS, { firstYear: 2008, lastYear: 2008 });
+  assert.equal(custom.yearCount, 1);
+  const index = v9CitedIndex(2008);
+  const expected =
+    1 +
+    V9_MAPPED.usEquities * CITED_RETURNS.usEquities[index] +
+    V9_MAPPED.treasuryBonds * CITED_RETURNS.treasuryBonds[index] +
+    V9_MAPPED.treasuryBills * CITED_RETURNS.treasuryBills[index] +
+    V9_MAPPED.gold * CITED_RETURNS.gold[index];
+  approximately(custom.annualRebalanced.terminalWealth, expected, 1e-12);
+});
+
+test('v9 projectWealthWithFee matches the exact closed form and validates inputs', () => {
+  const projected = projectWealthWithFee({
+    initialWealth: 10000,
+    annualGrowthRate: 0.08,
+    years: 20,
+    annualFeeRate: 0.0075,
+  });
+  approximately(projected.terminalWealth, 10000 * Math.pow(1.08 - 0.0075, 20), 1e-9);
+  const free = projectWealthWithFee({ initialWealth: 10000, annualGrowthRate: 0.08, years: 20, annualFeeRate: 0 });
+  approximately(free.terminalWealth, 10000 * Math.pow(1.08, 20), 1e-9);
+  const zeroYears = projectWealthWithFee({ initialWealth: 10000, annualGrowthRate: 0.08, years: 0, annualFeeRate: 0.5 });
+  assert.equal(zeroYears.terminalWealth, 10000);
+  assert.throws(() => projectWealthWithFee({ initialWealth: -1, annualGrowthRate: 0.08, years: 20 }), RangeError);
+  assert.throws(() => projectWealthWithFee({ initialWealth: 10000, annualGrowthRate: 0.08, years: -1 }), RangeError);
+  assert.throws(() => projectWealthWithFee({ initialWealth: 10000, annualGrowthRate: 0.08, years: 20, annualFeeRate: -0.01 }), RangeError);
+  assert.throws(() => projectWealthWithFee({ initialWealth: 10000, annualGrowthRate: -0.5, years: 20, annualFeeRate: 0.6 }), RangeError);
+  assert.throws(() => projectWealthWithFee({ initialWealth: 10000, annualGrowthRate: NaN, years: 20 }), TypeError);
+});
+
+test('v9 fee drag is exactly the closed-form gap against the zero-fee baseline', () => {
+  const drag = compareExpenseRatioDrag({
+    initialWealth: 10000,
+    annualGrowthRate: 0.086589,
+    years: 20,
+    feeRates: [INDEX_ETF_FEE_RATE, ACTIVE_FUND_FEE_RATE],
+  });
+  const baseline = 10000 * Math.pow(1.086589, 20);
+  approximately(drag.baselineTerminalWealth, baseline, 1e-6);
+  for (const outcome of drag.outcomes) {
+    const expectedTerminal = 10000 * Math.pow(1.086589 - outcome.annualFeeRate, 20);
+    approximately(outcome.terminalWealth, expectedTerminal, 1e-6);
+    approximately(outcome.feeDragDollars, baseline - expectedTerminal, 1e-6);
+    approximately(outcome.percentOfEndingWealth, (baseline - expectedTerminal) / baseline, 1e-9);
+    assert.ok(outcome.percentOfEndingWealth >= 0 && outcome.percentOfEndingWealth < 1);
+  }
+});
+
+test('v9 higher fees strictly lower terminal wealth and strictly raise the drag', () => {
+  const rates = [0, 0.0003, INDEX_ETF_FEE_RATE, ACTIVE_FUND_FEE_RATE, 0.012, 0.02];
+  const drag = compareExpenseRatioDrag({
+    initialWealth: 10000,
+    annualGrowthRate: 0.086589,
+    years: 20,
+    feeRates: rates,
+  });
+  assert.equal(drag.outcomes.length, rates.length);
+  for (let index = 1; index < drag.outcomes.length; index += 1) {
+    const previous = drag.outcomes[index - 1];
+    const current = drag.outcomes[index];
+    assert.ok(
+      current.terminalWealth < previous.terminalWealth,
+      `fee ${current.annualFeeRate} must lower terminal wealth below fee ${previous.annualFeeRate}`,
+    );
+    assert.ok(current.feeDragDollars > previous.feeDragDollars, 'drag must strictly increase with the fee');
+    assert.ok(current.percentOfEndingWealth > previous.percentOfEndingWealth);
+  }
+  // The zero-fee outcome has exactly zero drag.
+  assert.equal(drag.outcomes[0].feeDragDollars, 0);
+  assert.equal(drag.outcomes[0].percentOfEndingWealth, 0);
+});
+
+test('v9 fee drag handles zero horizon, zero wealth, and duplicate fee rates', () => {
+  const zeroYears = compareExpenseRatioDrag({
+    initialWealth: 10000,
+    annualGrowthRate: 0.08,
+    years: 0,
+    feeRates: [INDEX_ETF_FEE_RATE, ACTIVE_FUND_FEE_RATE],
+  });
+  for (const outcome of zeroYears.outcomes) {
+    assert.equal(outcome.terminalWealth, 10000);
+    assert.equal(outcome.feeDragDollars, 0);
+  }
+  const zeroWealth = compareExpenseRatioDrag({
+    initialWealth: 0,
+    annualGrowthRate: 0.08,
+    years: 20,
+    feeRates: [ACTIVE_FUND_FEE_RATE],
+  });
+  assert.equal(zeroWealth.baselineTerminalWealth, 0);
+  assert.equal(zeroWealth.outcomes[0].feeDragDollars, 0);
+  assert.equal(zeroWealth.outcomes[0].percentOfEndingWealth, 0);
+  const deduped = compareExpenseRatioDrag({
+    initialWealth: 10000,
+    annualGrowthRate: 0.08,
+    years: 20,
+    feeRates: [INDEX_ETF_FEE_RATE, ACTIVE_FUND_FEE_RATE, INDEX_ETF_FEE_RATE],
+  });
+  assert.equal(deduped.outcomes.length, 2);
+  assert.deepEqual(deduped.outcomes.map((outcome) => outcome.annualFeeRate), [INDEX_ETF_FEE_RATE, ACTIVE_FUND_FEE_RATE]);
+});
+
+test('v9 compareExpenseRatioDrag validates its inputs', () => {
+  assert.throws(
+    () => compareExpenseRatioDrag({ initialWealth: 10000, annualGrowthRate: 0.08, years: 20, feeRates: [] }),
+    RangeError,
+  );
+  assert.throws(
+    () => compareExpenseRatioDrag({ initialWealth: 10000, annualGrowthRate: 0.08, years: 20, feeRates: [-0.01] }),
+    RangeError,
+  );
+  assert.throws(
+    () => compareExpenseRatioDrag({ initialWealth: 10000, annualGrowthRate: 0.08, years: 20, feeRates: [NaN] }),
+    TypeError,
+  );
+  assert.throws(
+    () => compareExpenseRatioDrag({ initialWealth: 10000, annualGrowthRate: 0.08, years: 20, feeRates: 'x' }),
+    RangeError,
+  );
+});
+
+test('v9 comparator panel markup exists and the render path uses safe DOM APIs only', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  assert.ok(/id="rebalanceResults"/.test(html), 'index.html must contain #rebalanceResults');
+  assert.ok(/id="rebalanceTitle"/.test(html), 'index.html must contain the comparator heading');
+  assert.ok(app.includes("querySelector('#rebalanceResults')"), 'app.js must look up #rebalanceResults');
+
+  // The whole comparator render path, from the SVG namespace constant to the
+  // next function, must avoid every raw HTML injection sink.
+  const start = app.indexOf("const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';");
+  const end = app.indexOf('function renderAssumptionNote()');
+  assert.ok(start !== -1 && end > start, 'comparator render path found in app.js');
+  const renderPath = app.slice(start, end);
+  assert.ok(!renderPath.includes('innerHTML'), 'comparator render path must not use innerHTML');
+  assert.ok(!renderPath.includes('outerHTML'), 'comparator render path must not use outerHTML');
+  assert.ok(!renderPath.includes('insertAdjacentHTML'), 'comparator render path must not use insertAdjacentHTML');
+  assert.ok(!renderPath.includes('document.write'), 'comparator render path must not use document.write');
+  assert.ok(renderPath.includes('createElementNS'), 'comparator chart must build SVG via createElementNS');
+  assert.ok(renderPath.includes('textContent'), 'comparator render path must set text via textContent');
+  assert.ok(renderPath.includes('function renderRebalanceComparator'), 'render function must exist');
+});
+
+test('v9 comparator is painted synchronously on first paint', () => {
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  const paintStart = app.indexOf('function paintSyncScenario(sync) {');
+  const paintEnd = app.indexOf('\n}', paintStart);
+  const paintBody = app.slice(paintStart, paintEnd);
+  assert.ok(paintBody.includes('renderRebalanceComparator(sync)'), 'paintSyncScenario must paint the comparator');
+  const computeStart = app.indexOf('function computeSyncScenario(inputs, weights) {');
+  const computeEnd = app.indexOf('\n}', computeStart);
+  const computeBody = app.slice(computeStart, computeEnd);
+  assert.ok(computeBody.includes('compareRebalancingPolicies(weights)'), 'sync scenario must compute the comparison');
+  assert.ok(computeBody.includes('compareExpenseRatioDrag'), 'sync scenario must compute the fee drag');
+});
+
+test('v9 sw.js keeps the cache strictly prefix-scoped to quantscout-offline-', () => {
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  assert.ok(sw.includes("const CACHE_PREFIX = 'quantscout-offline-';"), 'cache prefix must be quantscout-offline-');
+  assert.ok(sw.includes('key.startsWith(CACHE_PREFIX)'), 'activate must delete only prefixed caches');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v9`"), 'cache name must be quantscout-offline-v9');
+  assert.ok(sw.includes('ignoreSearch: true'), 'ignoreSearch must stay enabled');
+  assert.ok(!/caches\.match\(/.test(sw), 'no origin-wide caches.match() calls');
+});
+
+test('v9 buildCsvRows includes the rebalancing comparator and fee-drag sections', () => {
+  const report = {
+    generatedAt: '2026-12-27T00:00:00.000Z',
+    disclaimer: 'Educational model only.',
+    allocationPercent: { usEquities: 32, internationalEquities: 16, treasuryBonds: 24, treasuryBills: 10, gold: 8, realEstateReits: 10 },
+    assetAssumptions: ASSET_CLASSES.map((asset) => ({
+      id: asset.id,
+      name: asset.name,
+      expectedReturn: asset.expectedReturn,
+      volatility: asset.volatility,
+    })),
+    portfolioMetrics: {
+      expectedReturn: 0.0543,
+      realReturn: 0.0285,
+      volatility: 0.0995,
+      sharpe: 0.3,
+      sortino: 0.42,
+      historicalMaxDrawdown: 0.17,
+      valueAtRisk: { parametric95: 0.109, parametric99: 0.177, historical95: 0.15, historical99: 0.166 },
+      monteCarloCvar95: 0.215,
+    },
+    rebalanceComparator: {
+      window: '1992-2025',
+      annualRebalanced: { terminalGrowthOfOne: 16.8352, cagr: 0.0866, maxDrawdown: 0.1589 },
+      buyAndHold: { terminalGrowthOfOne: 20.1188, cagr: 0.0923, maxDrawdown: 0.2339 },
+      equityWeightDrift: 0.3067,
+      feeDragProjection: {
+        horizonYears: 20,
+        annualGrowthRate: 0.0866,
+        outcomes: [
+          { annualFeeRate: 0.0005, terminalWealth: 52156.35, feeDragDollars: 482.33, percentOfEndingWealth: 0.0092 },
+          { annualFeeRate: 0.0075, terminalWealth: 45829.4, feeDragDollars: 6809.28, percentOfEndingWealth: 0.1294 },
+        ],
+      },
+    },
+  };
+  const rows = buildCsvRows(report);
+  const flat = rows.flat().map(String);
+  assert.ok(flat.includes('Annual rebalancing'), 'CSV includes the rebalanced policy row');
+  assert.ok(flat.includes('Buy-and-hold drift'), 'CSV includes the buy-and-hold policy row');
+  assert.ok(flat.includes('Equity weight drift (percentage points)'), 'CSV includes the drift row');
+  assert.ok(flat.includes('Fee drag projection'), 'CSV includes the fee-drag section');
+  // The serialized CSV still neutralizes formula-injection leading characters.
+  const csv = toCsv(rows);
+  assert.ok(!/^[=+@]/m.test(csv), 'CSV must not contain raw formula-trigger cells');
+  // Reports without the comparator section still export cleanly.
+  const legacyRows = buildCsvRows({ ...report, rebalanceComparator: undefined });
+  assert.ok(legacyRows.flat().map(String).includes('Key metrics'));
 });

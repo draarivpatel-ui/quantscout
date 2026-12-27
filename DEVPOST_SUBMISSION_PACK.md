@@ -20,7 +20,7 @@ https://github.com/draarivpatel-ui/quantscout
 
 ## Short Description (280 characters)
 
-QuantScout is an offline-first educational studio for portfolio construction and risk. Exact Markowitz frontier, seeded Monte Carlo, VaR and CVaR (Expected Shortfall), fee drag, and a walk-forward backtest. Zero backend, zero tracking, zero dependencies.
+QuantScout is an offline-first educational studio for portfolio construction and risk. Exact Markowitz frontier, seeded Monte Carlo, VaR and CVaR (Expected Shortfall), fee drag, a walk-forward backtest, and a rebalancing policy comparator. Zero backend, zero tracking, zero dependencies.
 
 ## Long Description
 
@@ -56,25 +56,28 @@ QuantScout is a fully offline static web app that runs every calculation locally
 
 11. Interactive Dashboard: Auto-normalizing allocation sliders, four student/starter presets, SVG efficient-frontier and Monte Carlo fan charts, fee comparison, keyboard-accessible controls, and JSON/Markdown/CSV report export with OWASP formula-injection safety.
 
+12. Rebalancing and Fee-Drag Comparator: Annual rebalancing versus buy-and-hold drift on the user's live weights over the cited 1992-2025 held-out window, showing exact terminal wealth, CAGR, max drawdown, and final equity weight drift, plus compounded expense-ratio fee drag (0.05% index ETF, 0.75% active fund, and the user-configured fee) in dollars and share of ending wealth over the chosen horizon. Rendered exclusively through safe DOM and SVG APIs with zero raw HTML parsing sinks, surfaced in the print risk memo and all exports. Zero fabricated numbers.
+
 ### Technical Highlights
 
 - Zero external runtime dependencies. No CDNs, no frameworks, no network requests.
 - Fully deterministic engine using seeded pseudo-random number generation (mulberry32, Box-Muller, Cholesky correlation).
 - Hand-built interactive SVG charts (efficient frontier, Monte Carlo fan, backtest growth).
 - Light and dark theme with responsive layout at 390px and 1280px, WCAG AA text contrast and 1.4.11 border contrast verified.
-- Service worker enables full offline functionality after first visit (quantscout-offline-v8 cache, scoped cache reads via caches.open, ignoreSearch query-string handling, waitUntil-guarded cache writes and skipWaiting/clients.claim lifecycle calls, navigation-only offline fallback).
-- 190 unit tests, all passing.
+- Service worker enables full offline functionality after first visit (quantscout-offline-v9 cache, strictly prefix-scoped cache reads and deletes via caches.open, ignoreSearch query-string handling, waitUntil-guarded cache writes and skipWaiting/clients.claim lifecycle calls, navigation-only offline fallback).
+- 209 unit tests, all passing.
 - Automated check script validates syntax, zero em/en dashes, zero absolute home paths, zero external URLs, and DOM ID parity.
 
 ### Verification
 
-- Test count: 190 tests, 190 passed, 0 failed.
+- Test count: 209 tests, 209 passed, 0 failed.
 - Check count: 4 checks passed, 0 errors, 0 warnings.
 - All JavaScript files pass syntax validation.
 - Zero external runtime URLs confirmed by automated scan.
 - Zero em dashes, zero en dashes, zero absolute home paths in tracked files.
 - 0-byte .nojekyll file present for GitHub Pages compatibility.
-- Headless Chromium verified across 4 configurations (1280x800 and 390x844, light and dark): 0 console errors, 0 page errors, 0 failed requests, 0 horizontal overflow, zero n/a on first paint, 0 sub-44px mobile touch targets.
+- Headless Chromium CDP verified across 6 configurations (390x844, 1280x800, and 320x640, each in light and dark): 0 console errors, 0 page errors, 0 log errors, 0 failed requests, 0px horizontal overflow, zero n/a on first paint and after settle, 0 sub-44px touch targets across 35 to 37 measured interactive elements per config, and the quantscout-offline-v9 service worker active in every config.
+- Rendered contrast measured in-browser via CDP: minimum text contrast 6.43:1 dark and 4.92:1 light (WCAG AA requires 4.5:1); minimum control border contrast 3.71:1 dark and 3.30:1 light (WCAG 1.4.11 requires 3.0:1).
 
 ### Verified Default-Portfolio Risk Numbers
 
@@ -104,6 +107,25 @@ For the default Balanced Builder allocation across six historical crisis windows
 | 2008 Global Financial Crisis | -15.9% | 15.9% | -14.0% | 14.0% | -1.9% |
 | 2020 COVID-19 Shock | 15.1% | 0.0% | 15.0% | 0.0% | +0.2% |
 | 2022 Rate-Hike Drawdown | -14.5% | 14.5% | -11.6% | 11.6% | -2.9% |
+
+### Verified Rebalancing and Fee-Drag Comparator Numbers
+
+For the default Balanced Builder allocation (mapped to 58% S&P 500, 24% 10-year Treasury, 10% T-bills, 8% gold) over the cited 1992-2025 held-out window, with $10,000 starting wealth:
+
+| Policy | Terminal wealth | CAGR | Max drawdown |
+|---|---:|---:|---:|
+| Annual rebalancing | $168,352 | 8.66% | 15.9% |
+| Buy-and-hold drift | $201,188 | 9.23% | 23.4% |
+
+Buy-and-hold drift moved the equity weight from 58.0% to 88.7% (+30.7 percentage points). Fee drag projected at the 8.66% rebalanced CAGR over a 20-year horizon from $10,000 (zero-fee baseline $52,639):
+
+| Fee | Terminal wealth | Drag in dollars | Share of ending wealth |
+|---|---:|---:|---:|
+| 0.05% index ETF | $52,156 | $482 | 0.9% |
+| 0.75% active fund | $45,829 | $6,809 | 12.9% |
+| 0.03% user-selected | $52,349 | $290 | 0.6% |
+
+Every figure is computed from the bundled cited return table or exact closed-form compounding. The unit tests pin the rebalanced terminal wealth to manual year-by-year compounding of the cited series, the buy-and-hold terminal to the sum of per-asset growth, drift bounds, strict fee monotonicity, and the single-asset and zero-fee edge cases.
 
 ### AI-Assisted Development Disclosure
 

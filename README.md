@@ -18,10 +18,11 @@
 - **Fee comparison in real dollars:** low-fee and high-fee medians come from the same simulated paths as the wealth chart, in today's dollars.
 - **Held-out history test:** your allocation against a 60/40 portfolio and a small ridge regression model on 1992 to 2025 returns, reported gross and net of a proportional transaction cost of 10 bps per one-way rebalance turnover.
 - **Historical regime stress test:** six crisis windows (1973-1974 oil crisis, 1987 Black Monday, 2000-2002 dot-com crash, 2008 GFC, 2020 COVID shock, 2022 rate-hike drawdown) replayed from the cited 1928-2025 return series, showing your portfolio's cumulative return, max drawdown, and worst year against an equal-weight benchmark. Updates live as you adjust weights.
+- **Rebalancing and fee-drag comparator:** annual rebalancing versus buy-and-hold drift on your live weights over the cited 1992-2025 held-out window, with exact terminal wealth, CAGR, max drawdown, and final equity weight drift, plus compounded expense-ratio fee drag (0.05% index ETF, 0.75% active fund, and your configured fee) in dollars and share of ending wealth over your chosen horizon. Rendered with safe DOM and SVG APIs only, with zero fabricated numbers.
 - **Shareable portfolio link:** one-click copy encodes your current weights into a validated URL hash (`#weights=...`) with strict key whitelisting and graceful malformed-hash dismissal. Zero backend required.
 - **Explainable decision assistant:** transparent concentration, risk-capacity, recurring-fee, short-horizon, and emergency-fund rules with evidence and plain-English explanations.
 - **Interactive dashboard:** auto-normalizing allocation sliders, four student/starter presets, SVG efficient-frontier and Monte Carlo fan charts, fee comparison, keyboard-accessible controls, and JSON/Markdown/CSV report export.
-- **Offline-first:** no external scripts, fonts, images, CDNs, APIs, or package dependencies; includes a service worker (cache `quantscout-offline-v8`, scoped cache reads, `waitUntil`-guarded cache writes and lifecycle calls) and web app manifest when served over HTTP(S).
+- **Offline-first:** no external scripts, fonts, images, CDNs, APIs, or package dependencies; includes a service worker (cache `quantscout-offline-v9`, scoped cache reads, `waitUntil`-guarded cache writes and lifecycle calls) and web app manifest when served over HTTP(S).
 
 ## Run locally
 
@@ -44,7 +45,7 @@ npm test
 npm run check
 ```
 
-`npm test` runs the suite, which contains 190 tests covering covariance and variance math, portfolio ratios, normal-distribution utilities, parametric and historical VaR, parametric historical and Monte Carlo CVaR (Expected Shortfall) with exact tail-mean arithmetic and CVaR-versus-VaR ordering, maximum drawdown, exact frontier feasibility, seeded Monte Carlo reproducibility, the log-normal moment convention and its sampling-error verification, inflation adjustment, contribution compounding, fee drag in real dollars, cited data, the no-lookahead backtest with proportional transaction costs, first-paint pre-population, decision-assistant rules, WCAG border and brand-mark contrast, mobile touch-target sizes, service-worker cache behavior, CSV formula-injection safety, historical regime stress-test math against the bundled cited series, and shareable-link hash encode/decode round-trip with malformed and hostile input rejection. `npm run check` verifies JavaScript syntax, zero em or en dashes, zero absolute home paths, zero external runtime URL loads, and DOM ID parity between the scripts and the markup.
+`npm test` runs the suite, which contains 209 tests covering covariance and variance math, portfolio ratios, normal-distribution utilities, parametric and historical VaR, parametric historical and Monte Carlo CVaR (Expected Shortfall) with exact tail-mean arithmetic and CVaR-versus-VaR ordering, maximum drawdown, exact frontier feasibility, seeded Monte Carlo reproducibility, the log-normal moment convention and its sampling-error verification, inflation adjustment, contribution compounding, fee drag in real dollars, cited data, the no-lookahead backtest with proportional transaction costs, first-paint pre-population, decision-assistant rules, WCAG border and brand-mark contrast, mobile touch-target sizes, service-worker cache behavior, CSV formula-injection safety, historical regime stress-test math against the bundled cited series, shareable-link hash encode/decode round-trip with malformed and hostile input rejection, and the v9 rebalancing and fee-drag comparator with exact cited compounding, drift bounds, fee monotonicity, and safe-DOM rendering checks. `npm run check` verifies JavaScript syntax, zero em or en dashes, zero absolute home paths, zero external runtime URL loads, and DOM ID parity between the scripts and the markup.
 
 ## Project structure
 
@@ -57,7 +58,7 @@ npm run check
 │   ├── monte-carlo-async.js # Time-sliced cancellable Monte Carlo scheduler
 │   └── quant.js            # Dependency-free quantitative finance engine
 ├── tests/
-│   └── quant.test.mjs      # 190 node:test validation tests
+│   └── quant.test.mjs      # 209 node:test validation tests
 ├── scripts/
 │   └── check.mjs           # Static check: syntax, dashes, home paths, URLs, DOM IDs
 ├── sw.js                   # Offline cache service worker
@@ -122,6 +123,17 @@ Six crisis windows are replayed from the cited 1928-2025 annual return series. Y
 | 2022 Rate-Hike Drawdown | -14.5% | 14.5% | -14.5% | -11.6% | 11.6% | -2.9% |
 
 The default mix cushioned the 2000-2002 dot-com crash and the 2008 GFC relative to an equal-weight benchmark because its 24% Treasury bond and 10% T-bill allocation rallied during those flights to quality. It lagged in 1973-1974 because the equal-weight benchmark's larger gold and T-bill shares held up better during stagflation. Annual data hides within-year drawdowns, so the 1987 and 2020 single-year windows show zero max drawdown even though both had severe intra-year crashes.
+
+## Rebalancing and fee-drag comparator
+
+Your live six-asset mix is mapped onto the four cited series (international equities and REITs use the S&P 500, matching the backtest convention) and replayed over the 34 held-out years from 1992 to 2025. Annual rebalancing resets the weights to your target mix every year; buy-and-hold lets each asset compound on its own cited series so the weights drift. All values below are for the default Balanced Builder allocation with $10,000 starting wealth and update live as you adjust weights, horizon, or fee.
+
+| Policy | Terminal wealth | CAGR | Max drawdown |
+|---|---:|---:|---:|
+| Annual rebalancing | $168,352 | 8.66% | 15.9% |
+| Buy-and-hold drift | $201,188 | 9.23% | 23.4% |
+
+Buy-and-hold finished ahead over this particular window because equities rallied, but drift pushed the equity weight from 58.0% to 88.7% (+30.7 percentage points) and raised the max drawdown from 15.9% to 23.4%. The fee-drag cards project your starting wealth over your chosen horizon at the rebalanced CAGR with each expense ratio deducted from the annual return, using the same additive fee convention as the Monte Carlo engine. Over 20 years from $10,000, the zero-fee baseline reaches $52,639; the 0.75% active fund fee drags $6,809 (12.9% of ending wealth) against $482 (0.9%) for the 0.05% index ETF. Every number comes from the bundled cited table or exact closed-form compounding; nothing is simulated or fabricated. The panel is rendered exclusively through safe DOM and SVG APIs (createElement, createElementNS, textContent) with no raw HTML parsing sinks, and its readout is included in the print risk memo and the JSON, Markdown, and CSV exports.
 
 ## Shareable portfolio link
 

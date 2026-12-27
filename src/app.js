@@ -1,15 +1,19 @@
 import {
+  ACTIVE_FUND_FEE_RATE,
   ASSET_CLASSES,
   BACKTEST_SETTINGS,
   DATA_SOURCE,
   EDUCATIONAL_DISCLAIMER,
   HISTORICAL_YEARS,
+  INDEX_ETF_FEE_RATE,
   LOW_INDEX_FEE_RATE,
   HIGH_ACTIVE_FEE_RATE,
   analyzeDecisionProfile,
   buildCovarianceMatrix,
   buildCsvRows,
   citedReturnSummary,
+  compareExpenseRatioDrag,
+  compareRebalancingPolicies,
   conditionalValueAtRisk,
   createMonteCarloSimulation,
   decodeWeightsFromHash,
@@ -170,6 +174,7 @@ const elements = {
   copyLink: document.querySelector('#copyLink'),
   copyLinkStatus: document.querySelector('#copyLinkStatus'),
   regimeStressResults: document.querySelector('#regimeStressResults'),
+  rebalanceResults: document.querySelector('#rebalanceResults'),
   verdictSharpe: document.querySelector('#verdictSharpe'),
   verdictExpectedReturn: document.querySelector('#verdictExpectedReturn'),
   verdictRealReturn: document.querySelector('#verdictRealReturn'),
@@ -472,6 +477,13 @@ function computeSyncScenario(inputs, weights) {
     initialWealth: inputs.initialWealth,
     monthlyContribution: inputs.monthlyContribution,
   });
+  const rebalanceComparison = compareRebalancingPolicies(weights);
+  const feeDragProjection = compareExpenseRatioDrag({
+    initialWealth: inputs.initialWealth,
+    annualGrowthRate: rebalanceComparison.annualRebalanced.cagr,
+    years: inputs.horizonYears,
+    feeRates: [INDEX_ETF_FEE_RATE, ACTIVE_FUND_FEE_RATE, inputs.feeRate],
+  });
   return {
     inputs,
     weights,
@@ -484,6 +496,8 @@ function computeSyncScenario(inputs, weights) {
     historicalMaxDrawdown,
     valueAtRisk,
     decision,
+    rebalanceComparison,
+    feeDragProjection,
   };
 }
 
@@ -549,6 +563,7 @@ function paintSyncScenario(sync) {
   renderVerdictSync(sync);
   renderDecisionAssistant(sync.decision);
   renderRegimeStressTest(sync.weights);
+  renderRebalanceComparator(sync);
   elements.riskToleranceOutput.textContent =
     `${sync.inputs.riskTolerance} / 10 · ${riskToleranceLabel(sync.inputs.riskTolerance)}`;
 }
@@ -891,6 +906,180 @@ function renderRegimeStressTest(weights) {
   `;
 }
 
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+
+function svgElement(tag, attributes = {}, text = null) {
+  const node = document.createElementNS(SVG_NAMESPACE, tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    node.setAttribute(name, String(value));
+  }
+  if (text !== null) node.textContent = text;
+  return node;
+}
+
+function htmlElement(tag, className = null, text = null) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== null) node.textContent = text;
+  return node;
+}
+
+function rebalanceCard(label, value, note) {
+  const card = htmlElement('div', 'rebalance-card');
+  card.append(
+    htmlElement('span', 'rebalance-card-label', label),
+    htmlElement('strong', 'rebalance-card-value', value),
+    htmlElement('small', 'rebalance-card-note', note),
+  );
+  return card;
+}
+
+/**
+ * v9 rebalancing and fee-drag comparator. Built entirely with createElement,
+ * createElementNS and textContent rather than any raw HTML parsing sink, so
+ * user-controlled inputs can never inject markup. Every number is computed
+ * from the bundled CITED_RETURNS table by compareRebalancingPolicies and
+ * compareExpenseRatioDrag, with nothing simulated or fabricated.
+ */
+function renderRebalanceComparator(sync) {
+  const comparison = sync.rebalanceComparison;
+  const projection = sync.feeDragProjection;
+  const initialWealth = sync.inputs.initialWealth;
+  const horizon = sync.inputs.horizonYears;
+  const container = elements.rebalanceResults;
+  container.replaceChildren();
+
+  const policyGrid = htmlElement('div', 'rebalance-card-grid');
+  policyGrid.append(
+    rebalanceCard(
+      'Annual rebalancing',
+      formatCurrency(comparison.annualRebalanced.terminalWealth * initialWealth),
+      `${formatPercent(comparison.annualRebalanced.cagr, 2)} CAGR · ${formatPercent(comparison.annualRebalanced.maxDrawdown, 1)} max drawdown`,
+    ),
+    rebalanceCard(
+      'Buy-and-hold drift',
+      formatCurrency(comparison.buyAndHold.terminalWealth * initialWealth),
+      `${formatPercent(comparison.buyAndHold.cagr, 2)} CAGR · ${formatPercent(comparison.buyAndHold.maxDrawdown, 1)} max drawdown`,
+    ),
+    rebalanceCard(
+      'Equity weight drift',
+      `${comparison.equityWeightDrift >= 0 ? '+' : ''}${(comparison.equityWeightDrift * 100).toFixed(1)} pp`,
+      `${formatPercent(comparison.initialEquityWeight, 1)} at start, ${formatPercent(comparison.finalEquityWeight, 1)} at end of ${comparison.lastYear}`,
+    ),
+  );
+  container.append(policyGrid);
+
+  const compact = container.clientWidth > 0 && container.clientWidth < 560;
+  const width = compact ? 400 : 1080;
+  const height = compact ? 300 : 360;
+  const margin = { top: 20, right: 24, bottom: 48, left: compact ? 56 : 72 };
+  const innerWidth = width - margin.left - margin.right;
+  const innerHeight = height - margin.top - margin.bottom;
+  const rebalancedSeries = comparison.annualRebalanced.wealthSeries.map((value) => value * initialWealth);
+  const driftSeries = comparison.buyAndHold.wealthSeries.map((value) => value * initialWealth);
+  const highest = Math.max(...rebalancedSeries, ...driftSeries, 1);
+  const maxY = highest * 1.08;
+  const xScale = (index) => margin.left + (index / comparison.yearCount) * innerWidth;
+  const yScale = (value) => margin.top + innerHeight - (value / maxY) * innerHeight;
+  const yearTicks = [0, 0.25, 0.5, 0.75, 1].map((share) => Math.round(share * comparison.yearCount));
+
+  const svg = svgElement('svg', {
+    viewBox: `0 0 ${width} ${height}`,
+    role: 'img',
+    'aria-labelledby': 'rebalanceSvgTitle rebalanceSvgDesc',
+  });
+  svg.append(
+    svgElement('title', { id: 'rebalanceSvgTitle' }, 'Annual rebalancing versus buy-and-hold drift'),
+    svgElement(
+      'desc',
+      { id: 'rebalanceSvgDesc' },
+      `Growth of ${formatCurrency(initialWealth)} from ${comparison.firstYear} to ${comparison.lastYear} on cited annual returns under the two rebalancing policies.`,
+    ),
+  );
+  for (const tick of chartTicks(0, maxY, 6)) {
+    svg.append(
+      svgElement('line', {
+        class: 'chart-grid-line',
+        x1: margin.left,
+        x2: width - margin.right,
+        y1: yScale(tick),
+        y2: yScale(tick),
+      }),
+      svgElement(
+        'text',
+        { class: 'chart-tick-label', x: margin.left - 10, y: yScale(tick) + 4, 'text-anchor': 'end' },
+        compactCurrencyFormatter.format(tick),
+      ),
+    );
+  }
+  for (const tick of yearTicks) {
+    svg.append(svgElement(
+      'text',
+      {
+        class: 'chart-tick-label',
+        x: xScale(tick),
+        y: height - margin.bottom + 24,
+        'text-anchor': tick === comparison.yearCount ? 'end' : 'middle',
+      },
+      String(comparison.firstYear - 1 + tick),
+    ));
+  }
+  svg.append(
+    svgElement('text', {
+      class: 'chart-axis-label',
+      x: margin.left + innerWidth / 2,
+      y: height - 6,
+      'text-anchor': 'middle',
+    }, 'End of year'),
+    svgElement('path', {
+      class: 'rebalance-line rebalanced',
+      d: svgPointPath(rebalancedSeries.map((value, index) => ({ x: index, y: value })), xScale, yScale),
+    }),
+    svgElement('path', {
+      class: 'rebalance-line drift',
+      d: svgPointPath(driftSeries.map((value, index) => ({ x: index, y: value })), xScale, yScale),
+    }),
+  );
+
+  const legend = htmlElement('div', 'rebalance-legend');
+  for (const [className, label] of [['rebalanced', 'Annual rebalancing'], ['drift', 'Buy-and-hold drift']]) {
+    const item = htmlElement('span', 'rebalance-legend-item');
+    const dot = htmlElement('span', `rebalance-legend-dot ${className}`);
+    dot.setAttribute('aria-hidden', 'true');
+    item.append(dot, document.createTextNode(label));
+    legend.append(item);
+  }
+  const chartFrame = htmlElement('div', 'chart-frame');
+  chartFrame.append(svg);
+  container.append(legend, chartFrame);
+
+  container.append(htmlElement('h3', 'rebalance-subhead', `Expense-ratio fee drag over your ${horizon}-year horizon`));
+  const feeGrid = htmlElement('div', 'rebalance-card-grid');
+  for (const outcome of projection.outcomes) {
+    const label = outcome.annualFeeRate === INDEX_ETF_FEE_RATE
+      ? '0.05% index ETF fee'
+      : outcome.annualFeeRate === ACTIVE_FUND_FEE_RATE
+        ? '0.75% active fund fee'
+        : `Your fee ${formatPercent(outcome.annualFeeRate, 2)}`;
+    feeGrid.append(rebalanceCard(
+      label,
+      formatCurrency(outcome.feeDragDollars),
+      `${formatPercent(outcome.percentOfEndingWealth, 1)} of ending wealth · terminal ${formatCurrency(outcome.terminalWealth)}`,
+    ));
+  }
+  container.append(feeGrid);
+
+  const rebalanced = comparison.annualRebalanced;
+  const drift = comparison.buyAndHold;
+  const indexEtf = projection.outcomes.find((outcome) => outcome.annualFeeRate === INDEX_ETF_FEE_RATE);
+  const activeFund = projection.outcomes.find((outcome) => outcome.annualFeeRate === ACTIVE_FUND_FEE_RATE);
+  container.append(htmlElement(
+    'p',
+    'rebalance-summary',
+    `Over ${comparison.firstYear} to ${comparison.lastYear} on cited returns, ${formatCurrency(initialWealth)} grew to ${formatCurrency(rebalanced.terminalWealth * initialWealth)} with annual rebalancing (${formatPercent(rebalanced.cagr, 2)} CAGR, ${formatPercent(rebalanced.maxDrawdown, 1)} max drawdown) against ${formatCurrency(drift.terminalWealth * initialWealth)} buy-and-hold (${formatPercent(drift.cagr, 2)} CAGR, ${formatPercent(drift.maxDrawdown, 1)} max drawdown), while drift moved the equity weight from ${formatPercent(comparison.initialEquityWeight, 1)} to ${formatPercent(comparison.finalEquityWeight, 1)}. Projected at the rebalanced CAGR over ${horizon} years, the 0.75% active fee drags ${formatCurrency(activeFund.feeDragDollars)} (${formatPercent(activeFund.percentOfEndingWealth, 1)} of ending wealth) against ${formatCurrency(indexEtf.feeDragDollars)} for the 0.05% index ETF. Past returns do not predict future results.`,
+  ));
+}
+
 function renderAssumptionNote() {
   const stocks = ASSET_CLASSES.find((asset) => asset.id === 'usEquities');
   const longRun = citedReturnSummary('usEquities');
@@ -1009,6 +1198,36 @@ function buildReport(scenario) {
         Number.isFinite(value) ? roundMetric(value, 4) : value,
       ]),
     ),
+    rebalanceComparator: {
+      window: `${scenario.rebalanceComparison.firstYear}-${scenario.rebalanceComparison.lastYear}`,
+      basis: scenario.rebalanceComparison.basis,
+      mappedAllocation: scenario.rebalanceComparison.mappedAllocation,
+      annualRebalanced: {
+        terminalGrowthOfOne: roundMetric(scenario.rebalanceComparison.annualRebalanced.terminalWealth),
+        cagr: roundMetric(scenario.rebalanceComparison.annualRebalanced.cagr),
+        maxDrawdown: roundMetric(scenario.rebalanceComparison.annualRebalanced.maxDrawdown),
+      },
+      buyAndHold: {
+        terminalGrowthOfOne: roundMetric(scenario.rebalanceComparison.buyAndHold.terminalWealth),
+        cagr: roundMetric(scenario.rebalanceComparison.buyAndHold.cagr),
+        maxDrawdown: roundMetric(scenario.rebalanceComparison.buyAndHold.maxDrawdown),
+        finalWeights: scenario.rebalanceComparison.buyAndHold.finalWeights,
+      },
+      initialEquityWeight: roundMetric(scenario.rebalanceComparison.initialEquityWeight),
+      finalEquityWeight: roundMetric(scenario.rebalanceComparison.finalEquityWeight),
+      equityWeightDrift: roundMetric(scenario.rebalanceComparison.equityWeightDrift),
+      feeDragProjection: {
+        horizonYears: scenario.feeDragProjection.years,
+        annualGrowthRate: roundMetric(scenario.feeDragProjection.annualGrowthRate),
+        baselineTerminalWealth: roundMetric(scenario.feeDragProjection.baselineTerminalWealth, 2),
+        outcomes: scenario.feeDragProjection.outcomes.map((outcome) => ({
+          annualFeeRate: outcome.annualFeeRate,
+          terminalWealth: roundMetric(outcome.terminalWealth, 2),
+          feeDragDollars: roundMetric(outcome.feeDragDollars, 2),
+          percentOfEndingWealth: roundMetric(outcome.percentOfEndingWealth, 4),
+        })),
+      },
+    },
     heldOutBacktest: {
       years: `${scenario.backtest.firstYear}-${scenario.backtest.lastYear}`,
       basis: scenario.backtest.basis,
@@ -1108,6 +1327,23 @@ Final goal probability: **${report.monteCarlo.final.goalProbability === null ? '
 - 0.03% fee median: **${formatCurrency(report.feeComparison.lowFeeMedian)}**
 - 1.20% fee median: **${formatCurrency(report.feeComparison.highFeeMedian)}**
 - Compounded difference: **${formatCurrency(report.feeComparison.feeDrag)}**
+
+## Rebalancing and fee-drag comparator, ${report.rebalanceComparator.window} cited returns
+
+| Policy | Growth of $1 | CAGR | Max drawdown |
+|---|---:|---:|---:|
+| Annual rebalancing | ${report.rebalanceComparator.annualRebalanced.terminalGrowthOfOne.toFixed(4)} | ${formatPercent(report.rebalanceComparator.annualRebalanced.cagr, 2)} | ${formatPercent(report.rebalanceComparator.annualRebalanced.maxDrawdown, 1)} |
+| Buy-and-hold drift | ${report.rebalanceComparator.buyAndHold.terminalGrowthOfOne.toFixed(4)} | ${formatPercent(report.rebalanceComparator.buyAndHold.cagr, 2)} | ${formatPercent(report.rebalanceComparator.buyAndHold.maxDrawdown, 1)} |
+
+Equity weight drifted from ${formatPercent(report.rebalanceComparator.initialEquityWeight, 1)} to ${formatPercent(report.rebalanceComparator.finalEquityWeight, 1)} under buy-and-hold (${report.rebalanceComparator.equityWeightDrift >= 0 ? '+' : ''}${(report.rebalanceComparator.equityWeightDrift * 100).toFixed(1)} pp).
+
+Fee drag projected at the rebalanced CAGR of ${formatPercent(report.rebalanceComparator.feeDragProjection.annualGrowthRate, 2)} over ${report.rebalanceComparator.feeDragProjection.horizonYears} years, starting from ${formatCurrency(report.inputs.initialWealth)}:
+
+| Fee | Terminal wealth | Drag in dollars | Share of ending wealth |
+|---|---:|---:|---:|
+${report.rebalanceComparator.feeDragProjection.outcomes.map((outcome) => `| ${formatPercent(outcome.annualFeeRate, 2)} | ${formatCurrency(outcome.terminalWealth)} | ${formatCurrency(outcome.feeDragDollars)} | ${formatPercent(outcome.percentOfEndingWealth, 1)} |`).join('\n')}
+
+Basis: ${report.rebalanceComparator.basis}.
 
 ## Held-out history test, ${report.heldOutBacktest.years}
 

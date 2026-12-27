@@ -212,6 +212,9 @@ a:hover {
 }
 
 .nav-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   color: var(--text-muted);
 }
 
@@ -1108,6 +1111,104 @@ input[type="range"] {
   font-weight: 800;
 }
 
+.rebalance-panel {
+  margin-top: 1.2rem;
+}
+
+.rebalance-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.75rem;
+  margin: 0.75rem 0 1rem;
+}
+
+.rebalance-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-strong);
+}
+
+.rebalance-card-label {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.rebalance-card-value {
+  font-family: var(--font-mono);
+  font-size: 1.35rem;
+  color: var(--text);
+}
+
+.rebalance-card-note {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.rebalance-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 0.5rem;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.rebalance-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.rebalance-legend-dot {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 0.25rem;
+}
+
+.rebalance-legend-dot.rebalanced {
+  background: var(--accent);
+}
+
+.rebalance-legend-dot.drift {
+  background: var(--warning);
+}
+
+.rebalance-line {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.rebalance-line.rebalanced {
+  stroke: var(--accent);
+}
+
+.rebalance-line.drift {
+  stroke: var(--warning);
+}
+
+.rebalance-subhead {
+  margin: 0.5rem 0 0;
+  font-size: 1rem;
+}
+
+.rebalance-summary {
+  margin: 0.75rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
 .copy-link-status {
   display: inline-flex;
   align-items: center;
@@ -1404,6 +1505,32 @@ input[type="range"] {
   .regime-delta-positive,
   .regime-delta-negative {
     color: black;
+  }
+
+  .rebalance-card-grid {
+    gap: 0.4rem;
+  }
+
+  .rebalance-card {
+    padding: 0.5rem;
+    border: 1px solid #999;
+    border-radius: 0;
+    background: white;
+    break-inside: avoid;
+  }
+
+  .rebalance-card-value {
+    color: black;
+  }
+
+  .rebalance-card-label,
+  .rebalance-card-note,
+  .rebalance-summary {
+    color: #333;
+  }
+
+  .rebalance-legend {
+    display: none;
   }
 
   .chart-frame {
