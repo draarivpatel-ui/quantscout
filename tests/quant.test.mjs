@@ -1113,6 +1113,31 @@ test('README test count matches this file', () => {
   assert.deepEqual(readme.match(/\d+(?= (?:node:test )?(?:validation )?tests\b)/g), [String(count), String(count)]);
 });
 
+test('DEVPOST submission pack names the current service worker cache', () => {
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  const version = /\$\{CACHE_PREFIX\}(v\d+)/.exec(sw)[1];
+  const devpost = readFileSync(new URL('../DEVPOST_SUBMISSION_PACK.md', import.meta.url), 'utf8');
+  assert.ok(devpost.includes(`quantscout-offline-${version}`), `DEVPOST must mention quantscout-offline-${version}`);
+  for (const name of devpost.match(/quantscout-offline-v\d+/g) || []) {
+    assert.equal(name, `quantscout-offline-${version}`, `DEVPOST mentions stale cache ${name}`);
+  }
+});
+
+test('DEVPOST submission pack test count matches README and this file', () => {
+  const source = readFileSync(new URL(import.meta.url), 'utf8');
+  const count = source.match(/^test\(/gm).length;
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  const devpost = readFileSync(new URL('../DEVPOST_SUBMISSION_PACK.md', import.meta.url), 'utf8');
+  const readmeCounts = readme.match(/\d+(?= (?:node:test )?(?:validation )?tests\b)/g);
+  assert.deepEqual(readmeCounts, [String(count), String(count)]);
+  const claimed = /Test count: (\d+) tests, (\d+) passed, (\d+) failed/.exec(devpost);
+  assert.ok(claimed, 'DEVPOST must state an exact test count line');
+  assert.deepEqual([claimed[1], claimed[2], claimed[3]], [String(count), String(count), '0']);
+  const highlights = /(\d+) unit tests, all passing/.exec(devpost);
+  assert.ok(highlights, 'DEVPOST technical highlights must state the unit test count');
+  assert.equal(highlights[1], String(count));
+});
+
 test('app markup has every element the script looks up', () => {
   const script = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
   const markup = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
