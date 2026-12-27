@@ -69,6 +69,15 @@ import {
   toCsv,
 } from '../src/quant.js';
 import { runMonteCarloSimulationBatches } from '../src/monte-carlo-async.js';
+import {
+  DEFAULT_WITHDRAWAL_RATE,
+  WITHDRAWAL_RATES,
+  WITHDRAWAL_WINDOW_YEARS,
+  compareWithdrawalRates,
+  simulateWithdrawalCohort,
+  simulateWithdrawalCohorts,
+  withdrawalStartYears,
+} from '../src/withdrawal.js';
 
 function approximately(actual, expected, tolerance = 1e-9, message) {
   assert.ok(
@@ -1339,7 +1348,7 @@ test('pre-populated assistant summary matches the default decision profile', () 
   assert.equal(match[1], decision.summary);
 });
 
-test('WCAG 1.4.11 border contrast, live status role, and v9 navigation-only SW hold', () => {
+test('WCAG 1.4.11 border contrast, live status role, and v10 navigation-only SW hold', () => {
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
@@ -1381,7 +1390,7 @@ test('WCAG 1.4.11 border contrast, live status role, and v9 navigation-only SW h
     }
   }
   assert.ok(/id="calculationStatus"[^>]*role="status"[^>]*aria-live="polite"/.test(html), 'status pill must expose polite status role');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v9`"), 'SW cache version bumped to v9');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v10`"), 'SW cache version bumped to v10');
   assert.ok(sw.includes("event.request.mode === 'navigate'"), 'SW fallback restricted to navigations');
   assert.ok(sw.includes('ignoreSearch: true'), 'SW cache.match uses ignoreSearch for query-string navigations');
 });
@@ -1747,12 +1756,12 @@ test('buildCsvRows includes CVaR metrics in the key metrics section', () => {
 
 // --- Service worker behavioral tests ---
 
-test('sw.js v9: cache name, waitUntil wrapping, scoped reads, synchronous cache.put guard', () => {
+test('sw.js v10: cache name, waitUntil wrapping, scoped reads, synchronous cache.put guard', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
 
-  // Cache name is v9.
-  assert.ok(sw.includes("`${CACHE_PREFIX}v9`"), 'SW cache name is quantscout-offline-v9');
-  assert.ok(!sw.includes("`${CACHE_PREFIX}v8`"), 'SW no longer references v8');
+  // Cache name is v10.
+  assert.ok(sw.includes("`${CACHE_PREFIX}v10`"), 'SW cache name is quantscout-offline-v10');
+  assert.ok(!sw.includes("`${CACHE_PREFIX}v9`"), 'SW no longer references v9');
 
   // skipWaiting is inside install waitUntil chain.
   const installMatch = sw.match(/addEventListener\('install',[\s\S]*?\}\);/);
@@ -2361,11 +2370,11 @@ test('v9 comparator is painted synchronously on first paint', () => {
   assert.ok(computeBody.includes('compareExpenseRatioDrag'), 'sync scenario must compute the fee drag');
 });
 
-test('v9 sw.js keeps the cache strictly prefix-scoped to quantscout-offline-', () => {
+test('v10 sw.js keeps the cache strictly prefix-scoped to quantscout-offline-', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   assert.ok(sw.includes("const CACHE_PREFIX = 'quantscout-offline-';"), 'cache prefix must be quantscout-offline-');
   assert.ok(sw.includes('key.startsWith(CACHE_PREFIX)'), 'activate must delete only prefixed caches');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v9`"), 'cache name must be quantscout-offline-v9');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v10`"), 'cache name must be quantscout-offline-v10');
   assert.ok(sw.includes('ignoreSearch: true'), 'ignoreSearch must stay enabled');
   assert.ok(!/caches\.match\(/.test(sw), 'no origin-wide caches.match() calls');
 });
@@ -2417,5 +2426,308 @@ test('v9 buildCsvRows includes the rebalancing comparator and fee-drag sections'
   assert.ok(!/^[=+@]/m.test(csv), 'CSV must not contain raw formula-trigger cells');
   // Reports without the comparator section still export cleanly.
   const legacyRows = buildCsvRows({ ...report, rebalanceComparator: undefined });
+  assert.ok(legacyRows.flat().map(String).includes('Key metrics'));
+});
+
+// --- v10: Sequence-of-Returns Withdrawal Stress Simulator ---
+
+const V10_DEFAULT_WEIGHTS = {
+  usEquities: 32,
+  internationalEquities: 16,
+  treasuryBonds: 24,
+  treasuryBills: 10,
+  gold: 8,
+  realEstateReits: 10,
+};
+
+const V10_MAPPED = { usEquities: 0.58, treasuryBonds: 0.24, treasuryBills: 0.1, gold: 0.08 };
+
+function v10CitedIndex(year) {
+  const index = CITED_YEARS.indexOf(year);
+  assert.ok(index >= 0, `year ${year} must be in the cited table`);
+  return index;
+}
+
+test('v10 withdrawalStartYears returns every rolling 20-year window start from 1928 to 2006', () => {
+  const startYears = withdrawalStartYears();
+  assert.equal(startYears.length, 79);
+  assert.equal(startYears[0], 1928);
+  assert.equal(startYears[startYears.length - 1], 2006);
+  // Every start year plus 19 must still be inside the cited table.
+  for (const year of startYears) {
+    assert.ok(v10CitedIndex(year + WITHDRAWAL_WINDOW_YEARS - 1) < CITED_YEARS.length);
+  }
+});
+
+test('v10 simulateWithdrawalCohort replays exact cited returns with year-end withdrawals', () => {
+  const cohort = simulateWithdrawalCohort(V10_MAPPED, 1928, 0.04);
+  assert.equal(cohort.startYear, 1928);
+  assert.equal(cohort.endYear, 1947);
+  assert.equal(cohort.balances.length, WITHDRAWAL_WINDOW_YEARS + 1);
+  assert.equal(cohort.balances[0], 1);
+
+  // Recompute the first three years by hand from the cited table.
+  let expected = 1;
+  for (let offset = 0; offset < 3; offset += 1) {
+    const index = v10CitedIndex(1928 + offset);
+    const annualReturn =
+      V10_MAPPED.usEquities * CITED_RETURNS.usEquities[index] +
+      V10_MAPPED.treasuryBonds * CITED_RETURNS.treasuryBonds[index] +
+      V10_MAPPED.treasuryBills * CITED_RETURNS.treasuryBills[index] +
+      V10_MAPPED.gold * CITED_RETURNS.gold[index];
+    expected *= 1 + annualReturn;
+    expected -= 0.04;
+    approximately(cohort.balances[offset + 1], Math.max(0, expected), 1e-12);
+  }
+});
+
+test('v10 simulateWithdrawalCohort marks depletion when the balance hits zero', () => {
+  // A 100% withdrawal rate depletes the portfolio once returns cannot cover
+  // the withdrawal. Starting in 1929 (a negative equity year) depletes in
+  // the first year because the balance after returns is below the withdrawal.
+  const cohort = simulateWithdrawalCohort(V10_MAPPED, 1929, 1);
+  assert.equal(cohort.survived, false);
+  assert.equal(cohort.depletedYear, 1929);
+  assert.equal(cohort.terminalBalance, 0);
+  // All balances after depletion stay at zero.
+  for (let index = 2; index < cohort.balances.length; index += 1) {
+    assert.equal(cohort.balances[index], 0);
+  }
+});
+
+test('v10 simulateWithdrawalCohort validates its inputs', () => {
+  assert.throws(() => simulateWithdrawalCohort(V10_MAPPED, 1900, 0.04), RangeError);
+  assert.throws(() => simulateWithdrawalCohort(V10_MAPPED, 2010, 0.04), RangeError);
+  assert.throws(() => simulateWithdrawalCohort(V10_MAPPED, 1928, -0.01), RangeError);
+  assert.throws(() => simulateWithdrawalCohort(V10_MAPPED, 1928, 1.5), RangeError);
+  assert.throws(() => simulateWithdrawalCohort(V10_MAPPED, 1928, NaN), TypeError);
+});
+
+test('v10 simulateWithdrawalCohorts is deterministic across repeated calls', () => {
+  const first = simulateWithdrawalCohorts(V10_DEFAULT_WEIGHTS, { withdrawalRate: 0.04 });
+  const second = simulateWithdrawalCohorts(V10_DEFAULT_WEIGHTS, { withdrawalRate: 0.04 });
+  assert.equal(first.survivedCount, second.survivedCount);
+  assert.equal(first.totalCount, second.totalCount);
+  assert.equal(first.survivalRate, second.survivalRate);
+  assert.equal(first.bestStartYear, second.bestStartYear);
+  assert.equal(first.worstStartYear, second.worstStartYear);
+  assert.equal(first.medianStartYear, second.medianStartYear);
+  assert.deepEqual(first.medianPath, second.medianPath);
+  assert.deepEqual(first.p10Path, second.p10Path);
+  assert.deepEqual(first.worstPath, second.worstPath);
+});
+
+test('v10 survival rate is monotonic non-increasing as the withdrawal rate rises', () => {
+  const comparison = compareWithdrawalRates(V10_DEFAULT_WEIGHTS);
+  assert.equal(comparison.length, WITHDRAWAL_RATES.length);
+  for (let index = 1; index < comparison.length; index += 1) {
+    assert.ok(
+      comparison[index].survivalRate <= comparison[index - 1].survivalRate + 1e-12,
+      `survival at ${comparison[index].withdrawalRate} must not exceed survival at ${comparison[index - 1].withdrawalRate}`,
+    );
+    assert.ok(
+      comparison[index].survivedCount <= comparison[index - 1].survivedCount,
+      `survived count at ${comparison[index].withdrawalRate} must not exceed count at ${comparison[index - 1].withdrawalRate}`,
+    );
+  }
+});
+
+test('v10 higher withdrawal rates never produce a higher median terminal balance', () => {
+  const comparison = compareWithdrawalRates(V10_DEFAULT_WEIGHTS);
+  for (let index = 1; index < comparison.length; index += 1) {
+    assert.ok(
+      comparison[index].medianTerminalBalance <= comparison[index - 1].medianTerminalBalance + 1e-12,
+      `median terminal at ${comparison[index].withdrawalRate} must not exceed ${comparison[index - 1].withdrawalRate}`,
+    );
+  }
+});
+
+test('v10 worst-cohort identification matches a brute-force scan', () => {
+  const result = simulateWithdrawalCohorts(V10_DEFAULT_WEIGHTS, { withdrawalRate: 0.06 });
+  let worstYear = null;
+  let worstTerminal = Infinity;
+  let bestYear = null;
+  let bestTerminal = -Infinity;
+  for (const cohort of result.cohorts) {
+    if (cohort.terminalBalance < worstTerminal) {
+      worstTerminal = cohort.terminalBalance;
+      worstYear = cohort.startYear;
+    }
+    if (cohort.terminalBalance > bestTerminal) {
+      bestTerminal = cohort.terminalBalance;
+      bestYear = cohort.startYear;
+    }
+  }
+  assert.equal(result.worstStartYear, worstYear);
+  approximately(result.worstTerminalBalance, worstTerminal, 1e-12);
+  assert.equal(result.bestStartYear, bestYear);
+  approximately(result.bestTerminalBalance, bestTerminal, 1e-12);
+});
+
+test('v10 median path is the pointwise median across all cohort balance paths', () => {
+  const result = simulateWithdrawalCohorts(V10_DEFAULT_WEIGHTS, { withdrawalRate: 0.04 });
+  for (let yearIndex = 0; yearIndex <= WITHDRAWAL_WINDOW_YEARS; yearIndex += 1) {
+    const values = result.cohorts.map((cohort) => cohort.balances[yearIndex]).sort((a, b) => a - b);
+    const middle = Math.floor(values.length / 2);
+    const expectedMedian = values.length % 2 === 0
+      ? (values[middle - 1] + values[middle]) / 2
+      : values[middle];
+    approximately(result.medianPath[yearIndex], expectedMedian, 1e-12);
+    // The worst path is the pointwise minimum.
+    assert.equal(result.worstPath[yearIndex], values[0]);
+    // The p10 path is at or below the median at every year.
+    assert.ok(result.p10Path[yearIndex] <= result.medianPath[yearIndex] + 1e-12);
+  }
+});
+
+test('v10 zero withdrawal rate means every cohort survives with pure growth', () => {
+  const result = simulateWithdrawalCohorts(V10_DEFAULT_WEIGHTS, { withdrawalRate: 0 });
+  assert.equal(result.survivedCount, result.totalCount);
+  assert.equal(result.survivalRate, 1);
+  assert.equal(result.earliestDepletionYear, null);
+  // With zero withdrawals the terminal balance equals pure compounded growth.
+  for (const cohort of result.cohorts) {
+    assert.ok(cohort.survived);
+    assert.ok(cohort.terminalBalance > 0);
+  }
+});
+
+test('v10 simulateWithdrawalCohorts validates the withdrawal rate', () => {
+  assert.throws(() => simulateWithdrawalCohorts(V10_DEFAULT_WEIGHTS, { withdrawalRate: -0.01 }), RangeError);
+  assert.throws(() => simulateWithdrawalCohorts(V10_DEFAULT_WEIGHTS, { withdrawalRate: 1.5 }), RangeError);
+  assert.throws(() => simulateWithdrawalCohorts(V10_DEFAULT_WEIGHTS, { withdrawalRate: NaN }), TypeError);
+  assert.throws(() => simulateWithdrawalCohorts(V10_DEFAULT_WEIGHTS, { withdrawalRate: '4%' }), TypeError);
+});
+
+test('v10 DEFAULT_WITHDRAWAL_RATE is 4 percent and WITHDRAWAL_RATES are 3/4/5/6', () => {
+  assert.equal(DEFAULT_WITHDRAWAL_RATE, 0.04);
+  assert.deepEqual([...WITHDRAWAL_RATES], [0.03, 0.04, 0.05, 0.06]);
+  assert.equal(WITHDRAWAL_WINDOW_YEARS, 20);
+});
+
+test('v10 withdrawal panel markup exists and the render path uses safe DOM APIs only', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  assert.ok(/id="withdrawalResults"/.test(html), 'index.html must contain #withdrawalResults');
+  assert.ok(/id="withdrawalTitle"/.test(html), 'index.html must contain the withdrawal heading');
+  assert.ok(/id="withdrawalRateButtons"/.test(html), 'index.html must contain #withdrawalRateButtons');
+  assert.ok(/id="withdrawalSurvivalPill"/.test(html), 'index.html must contain #withdrawalSurvivalPill');
+  assert.ok(app.includes("querySelector('#withdrawalResults')"), 'app.js must look up #withdrawalResults');
+  assert.ok(app.includes("querySelector('#withdrawalRateButtons')"), 'app.js must look up #withdrawalRateButtons');
+
+  // The withdrawal render path must avoid every raw HTML injection sink.
+  const start = app.indexOf('function renderWithdrawalSimulator(sync) {');
+  const end = app.indexOf('function renderAssumptionNote()');
+  assert.ok(start !== -1 && end > start, 'withdrawal render path found in app.js');
+  const renderPath = app.slice(start, end);
+  assert.ok(!renderPath.includes('innerHTML'), 'withdrawal render path must not use innerHTML');
+  assert.ok(!renderPath.includes('outerHTML'), 'withdrawal render path must not use outerHTML');
+  assert.ok(!renderPath.includes('insertAdjacentHTML'), 'withdrawal render path must not use insertAdjacentHTML');
+  assert.ok(!renderPath.includes('document.write'), 'withdrawal render path must not use document.write');
+  assert.ok(renderPath.includes('createElementNS') || renderPath.includes('svgElement('), 'withdrawal chart must build SVG via createElementNS');
+  assert.ok(renderPath.includes('textContent'), 'withdrawal render path must set text via textContent');
+});
+
+test('v10 withdrawal simulator is painted synchronously on first paint', () => {
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  const paintStart = app.indexOf('function paintSyncScenario(sync) {');
+  const paintEnd = app.indexOf('\n}', paintStart);
+  const paintBody = app.slice(paintStart, paintEnd);
+  assert.ok(paintBody.includes('renderWithdrawalSimulator(sync)'), 'paintSyncScenario must paint the withdrawal simulator');
+  const computeStart = app.indexOf('function computeSyncScenario(inputs, weights) {');
+  const computeEnd = app.indexOf('\n}', computeStart);
+  const computeBody = app.slice(computeStart, computeEnd);
+  assert.ok(computeBody.includes('simulateWithdrawalCohorts'), 'sync scenario must compute the withdrawal simulation');
+  assert.ok(computeBody.includes('compareWithdrawalRates'), 'sync scenario must compute the rate comparison');
+});
+
+test('v10 beforeprint listener re-renders the withdrawal simulator for native Cmd+P', () => {
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  assert.ok(app.includes("addEventListener('beforeprint'"), 'app.js must listen for beforeprint');
+  const start = app.indexOf("addEventListener('beforeprint'");
+  const end = app.indexOf('});', start);
+  const listenerBody = app.slice(start, end);
+  assert.ok(listenerBody.includes('renderWithdrawalSimulator'), 'beforeprint must re-render the withdrawal simulator');
+});
+
+test('v10 withdrawal rate buttons meet the 44px minimum touch target', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const buttonBlock = /\.withdrawal-rate-button\s*\{([\s\S]*?)\}/.exec(css);
+  assert.ok(buttonBlock, 'withdrawal-rate-button block found in styles.css');
+  assert.ok(/min-width:\s*44px/.test(buttonBlock[1]), 'withdrawal-rate-button needs min-width: 44px');
+  assert.ok(/min-height:\s*44px/.test(buttonBlock[1]), 'withdrawal-rate-button needs min-height: 44px');
+});
+
+test('v10 print styles keep the withdrawal panel visible and hide the rate selector', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const printStart = css.indexOf('@media print');
+  assert.ok(printStart !== -1, 'print media query found');
+  const printBody = css.slice(printStart);
+  assert.ok(/\.withdrawal-rate-selector\s*\{[^}]*display:\s*none/.test(printBody), 'print must hide the rate selector');
+  assert.ok(/\.withdrawal-panel \.chart-frame\s*\{[^}]*display:\s*block/.test(printBody), 'print must show the withdrawal chart frame');
+});
+
+test('v10 sw.js precaches src/withdrawal.js under the v10 cache name', () => {
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v10`"), 'cache name must be quantscout-offline-v10');
+  assert.ok(sw.includes("'src/withdrawal.js'"), 'sw.js must precache src/withdrawal.js');
+});
+
+test('v10 buildCsvRows includes the withdrawal simulator section', () => {
+  const report = {
+    generatedAt: '2026-12-27T00:00:00.000Z',
+    disclaimer: 'Educational model only.',
+    allocationPercent: { usEquities: 32, internationalEquities: 16, treasuryBonds: 24, treasuryBills: 10, gold: 8, realEstateReits: 10 },
+    assetAssumptions: ASSET_CLASSES.map((asset) => ({
+      id: asset.id,
+      name: asset.name,
+      expectedReturn: asset.expectedReturn,
+      volatility: asset.volatility,
+    })),
+    portfolioMetrics: {
+      expectedReturn: 0.0543,
+      realReturn: 0.0285,
+      volatility: 0.0995,
+      sharpe: 0.3,
+      sortino: 0.42,
+      historicalMaxDrawdown: 0.17,
+      valueAtRisk: { parametric95: 0.109, parametric99: 0.177, historical95: 0.15, historical99: 0.166 },
+      monteCarloCvar95: 0.215,
+    },
+    withdrawalSimulator: {
+      withdrawalRate: 0.04,
+      windowYears: 20,
+      basis: 'annual cited returns 1928-2025',
+      startYears: { first: 1928, last: 2006, count: 79 },
+      survivedCount: 79,
+      totalCount: 79,
+      survivalRate: 1,
+      medianStartYear: 1952,
+      medianTerminalBalance: 3.21,
+      bestStartYear: 1979,
+      bestTerminalBalance: 9.96,
+      worstStartYear: 1929,
+      worstTerminalBalance: 0.48,
+      earliestDepletionYear: null,
+      earliestDepletionStartYear: null,
+      rateComparison: [
+        { withdrawalRate: 0.03, survivedCount: 79, totalCount: 79, survivalRate: 1, medianTerminalBalance: 4.5, worstTerminalBalance: 0.9 },
+        { withdrawalRate: 0.04, survivedCount: 79, totalCount: 79, survivalRate: 1, medianTerminalBalance: 3.21, worstTerminalBalance: 0.48 },
+        { withdrawalRate: 0.05, survivedCount: 79, totalCount: 79, survivalRate: 1, medianTerminalBalance: 2.1, worstTerminalBalance: 0.1 },
+        { withdrawalRate: 0.06, survivedCount: 77, totalCount: 79, survivalRate: 0.9747, medianTerminalBalance: 1.2, worstTerminalBalance: 0 },
+      ],
+    },
+  };
+  const rows = buildCsvRows(report);
+  const flat = rows.flat().map(String);
+  assert.ok(flat.includes('Sequence-of-returns withdrawal stress test'), 'CSV includes the withdrawal section header');
+  assert.ok(flat.includes('Cohorts surviving'), 'CSV includes the survival row');
+  assert.ok(flat.includes('Rate comparison'), 'CSV includes the rate comparison section');
+  assert.ok(flat.includes('Worst start year'), 'CSV includes the worst start year row');
+  // The serialized CSV still neutralizes formula-injection leading characters.
+  const csv = toCsv(rows);
+  assert.ok(!/^[=+@]/m.test(csv), 'CSV must not contain raw formula-trigger cells');
+  // Reports without the withdrawal section still export cleanly.
+  const legacyRows = buildCsvRows({ ...report, withdrawalSimulator: undefined });
   assert.ok(legacyRows.flat().map(String).includes('Key metrics'));
 });

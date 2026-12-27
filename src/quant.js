@@ -1966,6 +1966,30 @@ export function buildCsvRows(report) {
       ]);
     }
   }
+  if (report.withdrawalSimulator) {
+    const withdrawal = report.withdrawalSimulator;
+    rows.push(
+      [],
+      ['Sequence-of-returns withdrawal stress test', `${withdrawal.withdrawalRate * 100}% annual withdrawal`],
+      ['Window', `${withdrawal.windowYears} years`, withdrawal.basis],
+      ['Rolling start years', `${withdrawal.startYears.first} to ${withdrawal.startYears.last}`, `${withdrawal.startYears.count} cohorts`],
+      ['Cohorts surviving', withdrawal.survivedCount, `of ${withdrawal.totalCount}`, withdrawal.survivalRate],
+      ['Median start year', withdrawal.medianStartYear, 'terminal balance (growth of $1)', withdrawal.medianTerminalBalance],
+      ['Best start year', withdrawal.bestStartYear, 'terminal balance (growth of $1)', withdrawal.bestTerminalBalance],
+      ['Worst start year', withdrawal.worstStartYear, 'terminal balance (growth of $1)', withdrawal.worstTerminalBalance],
+      ['Earliest depletion', withdrawal.earliestDepletionStartYear ?? 'none', 'depleted in year', withdrawal.earliestDepletionYear ?? 'none'],
+      [],
+      ['Rate comparison', 'Cohorts surviving', 'Total cohorts', 'Survival rate'],
+    );
+    for (const entry of withdrawal.rateComparison) {
+      rows.push([
+        `${entry.withdrawalRate * 100}%`,
+        entry.survivedCount,
+        entry.totalCount,
+        entry.survivalRate,
+      ]);
+    }
+  }
   return rows;
 }
 

@@ -1219,6 +1219,169 @@ input[type="range"] {
   font-weight: 800;
 }
 
+.withdrawal-panel {
+  margin-top: 1.2rem;
+}
+
+.withdrawal-rate-selector {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.75rem 0 1rem;
+}
+
+.withdrawal-rate-selector > span {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 800;
+}
+
+.withdrawal-rate-buttons {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.withdrawal-rate-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+  font-weight: 800;
+  transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
+}
+
+.withdrawal-rate-button:hover {
+  border-color: var(--accent);
+}
+
+.withdrawal-rate-button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.withdrawal-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.75rem;
+  margin: 0.75rem 0 1rem;
+}
+
+.withdrawal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-strong);
+}
+
+.withdrawal-card-label {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.withdrawal-card-value {
+  font-family: var(--font-mono);
+  font-size: 1.35rem;
+  color: var(--text);
+}
+
+.withdrawal-card-note {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.withdrawal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 0.5rem;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.withdrawal-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.withdrawal-legend-dot {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 0.25rem;
+}
+
+.withdrawal-legend-dot.median {
+  background: var(--accent);
+}
+
+.withdrawal-legend-dot.p10 {
+  background: var(--warning);
+}
+
+.withdrawal-legend-dot.worst {
+  background: var(--danger);
+}
+
+.withdrawal-line {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.withdrawal-line.median {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.withdrawal-line.p10 {
+  stroke: var(--warning);
+  stroke-dasharray: 5 6;
+}
+
+.withdrawal-line.worst {
+  stroke: var(--danger);
+  stroke-dasharray: 3 5;
+}
+
+.withdrawal-summary {
+  margin: 0.75rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+.withdrawal-disclaimer {
+  margin: 0.5rem 0 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid color-mix(in srgb, var(--warning) 42%, transparent);
+  border-radius: var(--radius-sm);
+  background: var(--warning-soft);
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
 .backtest-panel .chart-frame {
   min-height: 0;
 }
@@ -1533,8 +1696,79 @@ input[type="range"] {
     display: none;
   }
 
+  .withdrawal-rate-selector {
+    display: none;
+  }
+
+  .withdrawal-card-grid {
+    gap: 0.4rem;
+  }
+
+  .withdrawal-card {
+    padding: 0.5rem;
+    border: 1px solid #999;
+    border-radius: 0;
+    background: white;
+    break-inside: avoid;
+  }
+
+  .withdrawal-card-value {
+    color: black;
+  }
+
+  .withdrawal-card-label,
+  .withdrawal-card-note,
+  .withdrawal-summary {
+    color: #333;
+  }
+
+  .withdrawal-legend {
+    display: none;
+  }
+
+  .withdrawal-disclaimer {
+    border: 1px solid #999;
+    background: white;
+    color: #333;
+  }
+
   .chart-frame {
     display: none;
+  }
+
+  .withdrawal-panel .chart-frame {
+    display: block;
+    min-height: 0;
+    border: 1px solid #999;
+    border-radius: 0;
+    background: white;
+    break-inside: avoid;
+  }
+
+  .withdrawal-panel .chart-grid-line {
+    stroke: #ccc;
+  }
+
+  .withdrawal-panel .chart-axis {
+    stroke: #999;
+  }
+
+  .withdrawal-panel .chart-tick-label,
+  .withdrawal-panel .chart-axis-label,
+  .withdrawal-panel .chart-legend-label {
+    fill: #333;
+  }
+
+  .withdrawal-panel .withdrawal-line.median {
+    stroke: #1a5fb4;
+  }
+
+  .withdrawal-panel .withdrawal-line.p10 {
+    stroke: #b45309;
+  }
+
+  .withdrawal-panel .withdrawal-line.worst {
+    stroke: #b91c1c;
   }
 
   .section-heading {

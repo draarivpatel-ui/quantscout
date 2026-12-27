@@ -37,6 +37,12 @@ import {
   toCsv,
 } from './quant.js';
 import { runMonteCarloSimulationBatches, yieldToMainThread } from './monte-carlo-async.js';
+import {
+  DEFAULT_WITHDRAWAL_RATE,
+  WITHDRAWAL_RATES,
+  compareWithdrawalRates,
+  simulateWithdrawalCohorts,
+} from './withdrawal.js';
 
 const MONTE_CARLO_SEED = 20270110;
 const MONTE_CARLO_PATHS = 1000;
@@ -145,6 +151,7 @@ const PRESETS = [
 const state = {
   allocation: { ...DEFAULT_ALLOCATION },
   selectedPreset: 'balanced-builder',
+  withdrawalRate: DEFAULT_WITHDRAWAL_RATE,
   renderTimer: null,
   renderController: null,
   renderVersion: 0,
@@ -175,6 +182,9 @@ const elements = {
   copyLinkStatus: document.querySelector('#copyLinkStatus'),
   regimeStressResults: document.querySelector('#regimeStressResults'),
   rebalanceResults: document.querySelector('#rebalanceResults'),
+  withdrawalRateButtons: document.querySelector('#withdrawalRateButtons'),
+  withdrawalResults: document.querySelector('#withdrawalResults'),
+  withdrawalSurvivalPill: document.querySelector('#withdrawalSurvivalPill'),
   verdictSharpe: document.querySelector('#verdictSharpe'),
   verdictExpectedReturn: document.querySelector('#verdictExpectedReturn'),
   verdictRealReturn: document.querySelector('#verdictRealReturn'),
@@ -484,6 +494,10 @@ function computeSyncScenario(inputs, weights) {
     years: inputs.horizonYears,
     feeRates: [INDEX_ETF_FEE_RATE, ACTIVE_FUND_FEE_RATE, inputs.feeRate],
   });
+  const withdrawalSimulation = simulateWithdrawalCohorts(weights, {
+    withdrawalRate: state.withdrawalRate,
+  });
+  const withdrawalComparison = compareWithdrawalRates(weights);
   return {
     inputs,
     weights,
@@ -498,6 +512,8 @@ function computeSyncScenario(inputs, weights) {
     decision,
     rebalanceComparison,
     feeDragProjection,
+    withdrawalSimulation,
+    withdrawalComparison,
   };
 }
 
@@ -564,6 +580,7 @@ function paintSyncScenario(sync) {
   renderDecisionAssistant(sync.decision);
   renderRegimeStressTest(sync.weights);
   renderRebalanceComparator(sync);
+  renderWithdrawalSimulator(sync);
   elements.riskToleranceOutput.textContent =
     `${sync.inputs.riskTolerance} / 10 · ${riskToleranceLabel(sync.inputs.riskTolerance)}`;
 }
@@ -1080,6 +1097,234 @@ function renderRebalanceComparator(sync) {
   ));
 }
 
+/**
+ * Build the withdrawal rate selector buttons. Each button is at least 44 by
+ * 44 pixels for touch accessibility and uses aria-pressed for the active
+ * state. Clicking a button updates the active rate and re-renders.
+ */
+function buildWithdrawalRateButtons() {
+  const fragment = document.createDocumentFragment();
+  WITHDRAWAL_RATES.forEach((rate) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'withdrawal-rate-button';
+    button.dataset.withdrawalRate = String(rate);
+    button.setAttribute('aria-pressed', String(rate === state.withdrawalRate));
+    button.textContent = `${(rate * 100).toFixed(0)}%`;
+    button.addEventListener('click', () => {
+      state.withdrawalRate = rate;
+      updateWithdrawalRateButtons();
+      scheduleRender(true);
+    });
+    fragment.append(button);
+  });
+  elements.withdrawalRateButtons.append(fragment);
+}
+
+function updateWithdrawalRateButtons() {
+  elements.withdrawalRateButtons.querySelectorAll('.withdrawal-rate-button').forEach((button) => {
+    button.setAttribute('aria-pressed', String(Number(button.dataset.withdrawalRate) === state.withdrawalRate));
+  });
+}
+
+function withdrawalCard(label, value, note) {
+  const card = htmlElement('div', 'withdrawal-card');
+  card.append(
+    htmlElement('span', 'withdrawal-card-label', label),
+    htmlElement('strong', 'withdrawal-card-value', value),
+    htmlElement('small', 'withdrawal-card-note', note),
+  );
+  return card;
+}
+
+/**
+ * v10 sequence-of-returns withdrawal stress simulator. Built entirely with
+ * createElement, createElementNS and textContent rather than any raw HTML
+ * parsing sink, so user-controlled inputs can never inject markup. Every
+ * number is computed from the bundled CITED_RETURNS table by
+ * simulateWithdrawalCohorts, with nothing simulated or fabricated.
+ */
+function renderWithdrawalSimulator(sync) {
+  const simulation = sync.withdrawalSimulation;
+  const comparison = sync.withdrawalComparison;
+  const container = elements.withdrawalResults;
+  container.replaceChildren();
+
+  const ratePercent = (simulation.withdrawalRate * 100).toFixed(0);
+  elements.withdrawalSurvivalPill.textContent =
+    `${simulation.survivedCount}/${simulation.totalCount} cohorts survive at ${ratePercent}%`;
+
+  // Summary cards row.
+  const cardGrid = htmlElement('div', 'withdrawal-card-grid');
+  cardGrid.append(
+    withdrawalCard(
+      'Historical survival rate',
+      `${simulation.survivedCount}/${simulation.totalCount}`,
+      `${formatPercent(simulation.survivalRate, 1)} of rolling ${simulation.windowYears}-year windows from ${simulation.startYears[0]} to ${simulation.startYears[simulation.startYears.length - 1]}`,
+    ),
+    withdrawalCard(
+      'Median outcome',
+      formatPercent(simulation.medianTerminalBalance - 1, 1),
+      `starting ${simulation.medianStartYear}, terminal balance ${(simulation.medianTerminalBalance).toFixed(2)}x after withdrawals`,
+    ),
+    withdrawalCard(
+      'Worst starting year',
+      String(simulation.worstStartYear),
+      `terminal balance ${(simulation.worstTerminalBalance).toFixed(2)}x · best start ${simulation.bestStartYear} at ${(simulation.bestTerminalBalance).toFixed(2)}x`,
+    ),
+  );
+  container.append(cardGrid);
+
+  // Rate comparison strip.
+  const rateStrip = htmlElement('div', 'withdrawal-card-grid');
+  for (const entry of comparison) {
+    const isActive = entry.withdrawalRate === simulation.withdrawalRate;
+    rateStrip.append(withdrawalCard(
+      `${(entry.withdrawalRate * 100).toFixed(0)}% withdrawal`,
+      `${entry.survivedCount}/${entry.totalCount}`,
+      `${formatPercent(entry.survivalRate, 1)} survival${isActive ? ' · selected' : ''}`,
+    ));
+  }
+  container.append(rateStrip);
+
+  // SVG trajectory chart built with safe DOM APIs only.
+  const compact = container.clientWidth > 0 && container.clientWidth < 560;
+  const width = compact ? 400 : 1080;
+  const height = compact ? 300 : 360;
+  const margin = { top: 20, right: 24, bottom: 48, left: compact ? 56 : 72 };
+  const innerWidth = width - margin.left - margin.right;
+  const innerHeight = height - margin.top - margin.bottom;
+  const yearCount = simulation.windowYears;
+  const allPaths = [simulation.medianPath, simulation.p10Path, simulation.worstPath];
+  const highest = Math.max(...allPaths.flat(), 1);
+  const maxY = highest * 1.08;
+  const xScale = (index) => margin.left + (index / yearCount) * innerWidth;
+  const yScale = (value) => margin.top + innerHeight - (value / maxY) * innerHeight;
+  const yearTicks = [0, 0.25, 0.5, 0.75, 1].map((share) => Math.round(share * yearCount));
+  const firstStartYear = simulation.startYears[0];
+
+  const svg = svgElement('svg', {
+    viewBox: `0 0 ${width} ${height}`,
+    role: 'img',
+    'aria-labelledby': 'withdrawalSvgTitle withdrawalSvgDesc',
+  });
+  svg.append(
+    svgElement('title', { id: 'withdrawalSvgTitle' }, 'Sequence-of-returns withdrawal survival trajectories'),
+    svgElement(
+      'desc',
+      { id: 'withdrawalSvgDesc' },
+      `Portfolio balance over ${yearCount} years at a ${ratePercent}% annual withdrawal rate across all rolling historical windows from the cited 1928-2025 return table. The median, tenth-percentile, and worst paths are shown.`,
+    ),
+  );
+
+  for (const tick of chartTicks(0, maxY, 6)) {
+    svg.append(
+      svgElement('line', {
+        class: 'chart-grid-line',
+        x1: margin.left,
+        x2: width - margin.right,
+        y1: yScale(tick),
+        y2: yScale(tick),
+      }),
+      svgElement(
+        'text',
+        { class: 'chart-tick-label', x: margin.left - 10, y: yScale(tick) + 4, 'text-anchor': 'end' },
+        `${tick.toFixed(1)}x`,
+      ),
+    );
+  }
+  for (const tick of yearTicks) {
+    svg.append(
+      svgElement('line', {
+        class: 'chart-grid-line',
+        x1: xScale(tick),
+        x2: xScale(tick),
+        y1: margin.top,
+        y2: height - margin.bottom,
+      }),
+      svgElement(
+        'text',
+        {
+          class: 'chart-tick-label',
+          x: xScale(tick),
+          y: height - margin.bottom + 24,
+          'text-anchor': tick === yearCount ? 'end' : 'middle',
+        },
+        `yr ${tick}`,
+      ),
+    );
+  }
+  svg.append(
+    svgElement('line', {
+      class: 'chart-axis',
+      x1: margin.left,
+      x2: width - margin.right,
+      y1: height - margin.bottom,
+      y2: height - margin.bottom,
+    }),
+    svgElement('line', {
+      class: 'chart-axis',
+      x1: margin.left,
+      x2: margin.left,
+      y1: margin.top,
+      y2: height - margin.bottom,
+    }),
+    svgElement('text', {
+      class: 'chart-axis-label',
+      x: margin.left + innerWidth / 2,
+      y: height - 6,
+      'text-anchor': 'middle',
+    }, 'Year of retirement'),
+    svgElement('text', {
+      class: 'chart-axis-label',
+      transform: `rotate(-90 18 ${margin.top + innerHeight / 2})`,
+      x: 18,
+      y: margin.top + innerHeight / 2,
+      'text-anchor': 'middle',
+    }, 'Balance (growth of $1)'),
+    svgElement('path', {
+      class: 'withdrawal-line worst',
+      d: svgPointPath(simulation.worstPath.map((value, index) => ({ x: index, y: value })), xScale, yScale),
+    }),
+    svgElement('path', {
+      class: 'withdrawal-line p10',
+      d: svgPointPath(simulation.p10Path.map((value, index) => ({ x: index, y: value })), xScale, yScale),
+    }),
+    svgElement('path', {
+      class: 'withdrawal-line median',
+      d: svgPointPath(simulation.medianPath.map((value, index) => ({ x: index, y: value })), xScale, yScale),
+    }),
+  );
+
+  const legend = htmlElement('div', 'withdrawal-legend');
+  for (const [className, label] of [['median', 'Median path'], ['p10', '10th percentile'], ['worst', 'Worst cohort']]) {
+    const item = htmlElement('span', 'withdrawal-legend-item');
+    const dot = htmlElement('span', `withdrawal-legend-dot ${className}`);
+    dot.setAttribute('aria-hidden', 'true');
+    item.append(dot, document.createTextNode(label));
+    legend.append(item);
+  }
+  const chartFrame = htmlElement('div', 'chart-frame');
+  chartFrame.append(svg);
+  container.append(legend, chartFrame);
+
+  // Narrative summary.
+  const depletionText = simulation.earliestDepletionYear === null
+    ? `No rolling ${simulation.windowYears}-year cohort was depleted at a ${ratePercent}% withdrawal rate.`
+    : `The earliest depletion started in ${simulation.earliestDepletionStartYear} and ran out in ${simulation.earliestDepletionYear}.`;
+  container.append(htmlElement(
+    'p',
+    'withdrawal-summary',
+    `Across all ${simulation.totalCount} rolling ${simulation.windowYears}-year windows from ${simulation.startYears[0]} to ${simulation.startYears[simulation.startYears.length - 1]} on cited annual returns, ${simulation.survivedCount} cohorts (${formatPercent(simulation.survivalRate, 1)}) survived a steady ${ratePercent}% annual withdrawal with annual rebalancing. The median starting year ${simulation.medianStartYear} ended at ${simulation.medianTerminalBalance.toFixed(2)}x the starting balance after two decades of withdrawals. The worst starting year was ${simulation.worstStartYear}, ending at ${simulation.worstTerminalBalance.toFixed(2)}x. ${depletionText} Past returns do not predict future results.`,
+  ));
+
+  container.append(htmlElement(
+    'p',
+    'withdrawal-disclaimer',
+    'Historical simulation only. This replays real cited annual returns from 1928 to 2025 against a fixed withdrawal rate and annual rebalancing. It is not financial advice, a recommendation, or a prediction. Sequence-of-returns risk means the order of returns matters as much as the average, and future markets can differ from every historical window shown here.',
+  ));
+}
+
 function renderAssumptionNote() {
   const stocks = ASSET_CLASSES.find((asset) => asset.id === 'usEquities');
   const longRun = citedReturnSummary('usEquities');
@@ -1227,6 +1472,35 @@ function buildReport(scenario) {
           percentOfEndingWealth: roundMetric(outcome.percentOfEndingWealth, 4),
         })),
       },
+    },
+    withdrawalSimulator: {
+      withdrawalRate: scenario.withdrawalSimulation.withdrawalRate,
+      windowYears: scenario.withdrawalSimulation.windowYears,
+      basis: scenario.withdrawalSimulation.basis,
+      startYears: {
+        first: scenario.withdrawalSimulation.startYears[0],
+        last: scenario.withdrawalSimulation.startYears[scenario.withdrawalSimulation.startYears.length - 1],
+        count: scenario.withdrawalSimulation.totalCount,
+      },
+      survivedCount: scenario.withdrawalSimulation.survivedCount,
+      totalCount: scenario.withdrawalSimulation.totalCount,
+      survivalRate: roundMetric(scenario.withdrawalSimulation.survivalRate, 4),
+      medianStartYear: scenario.withdrawalSimulation.medianStartYear,
+      medianTerminalBalance: roundMetric(scenario.withdrawalSimulation.medianTerminalBalance, 4),
+      bestStartYear: scenario.withdrawalSimulation.bestStartYear,
+      bestTerminalBalance: roundMetric(scenario.withdrawalSimulation.bestTerminalBalance, 4),
+      worstStartYear: scenario.withdrawalSimulation.worstStartYear,
+      worstTerminalBalance: roundMetric(scenario.withdrawalSimulation.worstTerminalBalance, 4),
+      earliestDepletionYear: scenario.withdrawalSimulation.earliestDepletionYear,
+      earliestDepletionStartYear: scenario.withdrawalSimulation.earliestDepletionStartYear,
+      rateComparison: scenario.withdrawalComparison.map((entry) => ({
+        withdrawalRate: entry.withdrawalRate,
+        survivedCount: entry.survivedCount,
+        totalCount: entry.totalCount,
+        survivalRate: roundMetric(entry.survivalRate, 4),
+        medianTerminalBalance: roundMetric(entry.medianTerminalBalance, 4),
+        worstTerminalBalance: roundMetric(entry.worstTerminalBalance, 4),
+      })),
     },
     heldOutBacktest: {
       years: `${scenario.backtest.firstYear}-${scenario.backtest.lastYear}`,
@@ -1495,6 +1769,13 @@ function initializeEvents() {
   });
 
   elements.copyLink.addEventListener('click', copyPortfolioLink);
+
+  // Re-render the withdrawal simulator before native print (Cmd+P) so the
+  // print memo always reflects the current allocation and withdrawal rate.
+  window.addEventListener('beforeprint', () => {
+    const sync = computeSyncScenario(readInputs(), normalizeWeights(weightArray()));
+    renderWithdrawalSimulator(sync);
+  });
 }
 
 function registerServiceWorker() {
@@ -1509,6 +1790,7 @@ function registerServiceWorker() {
 
 buildPresetButtons();
 buildAllocationControls();
+buildWithdrawalRateButtons();
 renderAssumptionNote();
 initializeTheme();
 restoreFromHash();

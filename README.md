@@ -45,7 +45,7 @@ npm test
 npm run check
 ```
 
-`npm test` runs the suite, which contains 209 tests covering covariance and variance math, portfolio ratios, normal-distribution utilities, parametric and historical VaR, parametric historical and Monte Carlo CVaR (Expected Shortfall) with exact tail-mean arithmetic and CVaR-versus-VaR ordering, maximum drawdown, exact frontier feasibility, seeded Monte Carlo reproducibility, the log-normal moment convention and its sampling-error verification, inflation adjustment, contribution compounding, fee drag in real dollars, cited data, the no-lookahead backtest with proportional transaction costs, first-paint pre-population, decision-assistant rules, WCAG border and brand-mark contrast, mobile touch-target sizes, service-worker cache behavior, CSV formula-injection safety, historical regime stress-test math against the bundled cited series, shareable-link hash encode/decode round-trip with malformed and hostile input rejection, and the v9 rebalancing and fee-drag comparator with exact cited compounding, drift bounds, fee monotonicity, and safe-DOM rendering checks. `npm run check` verifies JavaScript syntax, zero em or en dashes, zero absolute home paths, zero external runtime URL loads, and DOM ID parity between the scripts and the markup.
+`npm test` runs the suite, which contains 228 tests covering covariance and variance math, portfolio ratios, normal-distribution utilities, parametric and historical VaR, parametric historical and Monte Carlo CVaR (Expected Shortfall) with exact tail-mean arithmetic and CVaR-versus-VaR ordering, maximum drawdown, exact frontier feasibility, seeded Monte Carlo reproducibility, the log-normal moment convention and its sampling-error verification, inflation adjustment, contribution compounding, fee drag in real dollars, cited data, the no-lookahead backtest with proportional transaction costs, first-paint pre-population, decision-assistant rules, WCAG border and brand-mark contrast, mobile touch-target sizes, service-worker cache behavior, CSV formula-injection safety, historical regime stress-test math against the bundled cited series, shareable-link hash encode/decode round-trip with malformed and hostile input rejection, the v9 rebalancing and fee-drag comparator with exact cited compounding, drift bounds, fee monotonicity, and safe-DOM rendering checks, and the v10 sequence-of-returns withdrawal stress simulator with rolling 20-year cohort math, survival-rate monotonicity, worst-cohort identification, safe-DOM SVG construction, native print wiring, and service-worker cache parity. `npm run check` verifies JavaScript syntax, zero em or en dashes, zero absolute home paths, zero external runtime URL loads, and DOM ID parity between the scripts and the markup.
 
 ## Project structure
 
@@ -56,9 +56,10 @@ npm run check
 ├── src/
 │   ├── app.js              # UI state, SVG rendering, exports, service-worker registration
 │   ├── monte-carlo-async.js # Time-sliced cancellable Monte Carlo scheduler
-│   └── quant.js            # Dependency-free quantitative finance engine
+│   ├── quant.js            # Dependency-free quantitative finance engine
+│   └── withdrawal.js       # Sequence-of-returns withdrawal stress simulator (v10)
 ├── tests/
-│   └── quant.test.mjs      # 209 node:test validation tests
+│   └── quant.test.mjs      # 228 node:test validation tests
 ├── scripts/
 │   └── check.mjs           # Static check: syntax, dashes, home paths, URLs, DOM IDs
 ├── sw.js                   # Offline cache service worker
