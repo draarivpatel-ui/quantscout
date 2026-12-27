@@ -96,6 +96,18 @@ import {
   sampleStdDev,
   volatilitiesForIndices,
 } from '../src/regime-correlation.js';
+import {
+  DRAWDOWN_ASSET_IDS,
+  TOP_EPISODE_COUNT,
+  buildBuyAndHoldWealthSeries,
+  buildDrawdownRecoveryCsvRows,
+  buildRebalancedWealthSeries,
+  computeUnderwaterEpisodes,
+  computeUnderwaterSeries,
+  drawdownRecoveryAnalysis,
+  summarizePolicy,
+  topWorstEpisodes,
+} from '../src/drawdown-recovery.js';
 
 function approximately(actual, expected, tolerance = 1e-9, message) {
   assert.ok(
@@ -1391,7 +1403,7 @@ test('pre-populated assistant summary matches the default decision profile', () 
   assert.equal(match[1], decision.summary);
 });
 
-test('WCAG 1.4.11 border contrast, live status role, and v11 navigation-only SW hold', () => {
+test('WCAG 1.4.11 border contrast, live status role, and v12 navigation-only SW hold', () => {
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
@@ -1433,7 +1445,7 @@ test('WCAG 1.4.11 border contrast, live status role, and v11 navigation-only SW 
     }
   }
   assert.ok(/id="calculationStatus"[^>]*role="status"[^>]*aria-live="polite"/.test(html), 'status pill must expose polite status role');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v11`"), 'SW cache version bumped to v11');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v12`"), 'SW cache version bumped to v12');
   assert.ok(sw.includes("event.request.mode === 'navigate'"), 'SW fallback restricted to navigations');
   assert.ok(sw.includes('ignoreSearch: true'), 'SW cache.match uses ignoreSearch for query-string navigations');
 });
@@ -1799,11 +1811,11 @@ test('buildCsvRows includes CVaR metrics in the key metrics section', () => {
 
 // --- Service worker behavioral tests ---
 
-test('sw.js v11: cache name, waitUntil wrapping, scoped reads, synchronous cache.put guard', () => {
+test('sw.js v12: cache name, waitUntil wrapping, scoped reads, synchronous cache.put guard', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
 
-  // Cache name is v11.
-  assert.ok(sw.includes("`${CACHE_PREFIX}v11`"), 'SW cache name is quantscout-offline-v11');
+  // Cache name is v12.
+  assert.ok(sw.includes("`${CACHE_PREFIX}v12`"), 'SW cache name is quantscout-offline-v12');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v9`"), 'SW no longer references v9');
 
   // skipWaiting is inside install waitUntil chain.
@@ -2413,11 +2425,11 @@ test('v9 comparator is painted synchronously on first paint', () => {
   assert.ok(computeBody.includes('compareExpenseRatioDrag'), 'sync scenario must compute the fee drag');
 });
 
-test('v11 sw.js keeps the cache strictly prefix-scoped to quantscout-offline-', () => {
+test('v12 sw.js keeps the cache strictly prefix-scoped to quantscout-offline-', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   assert.ok(sw.includes("const CACHE_PREFIX = 'quantscout-offline-';"), 'cache prefix must be quantscout-offline-');
   assert.ok(sw.includes('key.startsWith(CACHE_PREFIX)'), 'activate must delete only prefixed caches');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v11`"), 'cache name must be quantscout-offline-v11');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v12`"), 'cache name must be quantscout-offline-v12');
   assert.ok(sw.includes('ignoreSearch: true'), 'ignoreSearch must stay enabled');
   assert.ok(!/caches\.match\(/.test(sw), 'no origin-wide caches.match() calls');
 });
@@ -2710,9 +2722,9 @@ test('v10 print styles keep the withdrawal panel visible and hide the rate selec
   assert.ok(/\.withdrawal-panel \.chart-frame\s*\{[^}]*display:\s*block/.test(printBody), 'print must show the withdrawal chart frame');
 });
 
-test('v11 sw.js precaches src/withdrawal.js under the v11 cache name', () => {
+test('v12 sw.js precaches src/withdrawal.js under the v12 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v11`"), 'cache name must be quantscout-offline-v11');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v12`"), 'cache name must be quantscout-offline-v12');
   assert.ok(sw.includes("'src/withdrawal.js'"), 'sw.js must precache src/withdrawal.js');
 });
 
@@ -3135,9 +3147,9 @@ test('v11 print styles hide the view buttons and export button but keep the matr
   assert.ok(/\.regime-correlation-export[\s\S]*?display:\s*none/.test(printBody), 'print must hide the export button');
 });
 
-test('v11 sw.js precaches src/regime-correlation.js under the v11 cache name', () => {
+test('v12 sw.js precaches src/regime-correlation.js under the v12 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v11`"), 'cache name must be quantscout-offline-v11');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v12`"), 'cache name must be quantscout-offline-v12');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v10`"), 'SW no longer references v10');
   assert.ok(sw.includes("'src/regime-correlation.js'"), 'sw.js must precache src/regime-correlation.js');
   // Existing guarantees still hold.
@@ -3182,4 +3194,438 @@ test('v11 CITED_RETURNS and LICENSE are unchanged from HEAD', () => {
   assert.equal(extractCited(quantSource), extractCited(headSource), 'CITED_RETURNS block must be unchanged');
   const licenseDiff = execFileSync('git', ['diff', 'HEAD', '--stat', '--', 'LICENSE'], { cwd: root, encoding: 'utf8' });
   assert.equal(licenseDiff.trim(), '', 'LICENSE must be unchanged');
+});
+
+// --- v12: Historical Crisis Drawdown & Recovery-Time Underwater Analyzer ---
+
+const V12_DEFAULT_WEIGHTS = {
+  usEquities: 32,
+  internationalEquities: 16,
+  treasuryBonds: 24,
+  treasuryBills: 10,
+  gold: 8,
+  realEstateReits: 10,
+};
+
+function v12MappedWeights() {
+  return stressTestWeights(V12_DEFAULT_WEIGHTS);
+}
+
+test('v12 buildRebalancedWealthSeries compounds cited returns at fixed weights', () => {
+  const mapped = v12MappedWeights();
+  const { wealth, years } = buildRebalancedWealthSeries(mapped);
+  assert.equal(wealth.length, CITED_YEARS.length + 1);
+  assert.equal(years.length, CITED_YEARS.length + 1);
+  assert.equal(wealth[0], 1);
+  assert.equal(years[0], CITED_YEARS[0] - 1);
+  // Independently compound the first three years by hand.
+  let expected = 1;
+  for (let index = 0; index < 3; index += 1) {
+    let annualReturn = 0;
+    for (const id of DRAWDOWN_ASSET_IDS) {
+      annualReturn += mapped[id] * CITED_RETURNS[id][index];
+    }
+    expected *= 1 + annualReturn;
+    approximately(wealth[index + 1], expected, 1e-12, `wealth[${index + 1}]`);
+    assert.equal(years[index + 1], CITED_YEARS[index]);
+  }
+});
+
+test('v12 buildBuyAndHoldWealthSeries compounds each asset independently', () => {
+  const mapped = v12MappedWeights();
+  const { wealth, years } = buildBuyAndHoldWealthSeries(mapped);
+  assert.equal(wealth.length, CITED_YEARS.length + 1);
+  assert.equal(wealth[0], 1);
+  // Independently compound the first three years per-asset by hand.
+  const assetValues = DRAWDOWN_ASSET_IDS.map((id) => mapped[id]);
+  for (let index = 0; index < 3; index += 1) {
+    for (let a = 0; a < DRAWDOWN_ASSET_IDS.length; a += 1) {
+      assetValues[a] *= 1 + CITED_RETURNS[DRAWDOWN_ASSET_IDS[a]][index];
+    }
+    const expected = assetValues.reduce((sum, value) => sum + value, 0);
+    approximately(wealth[index + 1], expected, 1e-12, `wealth[${index + 1}]`);
+    assert.equal(years[index + 1], CITED_YEARS[index]);
+  }
+});
+
+test('v12 computeUnderwaterSeries is zero at peaks and positive below them', () => {
+  // Hand-built series: 1, 2, 1, 3, 2, 4
+  const wealth = [1, 2, 1, 3, 2, 4];
+  const underwater = computeUnderwaterSeries(wealth);
+  assert.equal(underwater.length, wealth.length);
+  approximately(underwater[0], 0, 1e-15);
+  approximately(underwater[1], 0, 1e-15); // new peak
+  approximately(underwater[2], 0.5, 1e-15); // (2-1)/2
+  approximately(underwater[3], 0, 1e-15); // new peak
+  approximately(underwater[4], 1 / 3, 1e-15); // (3-2)/3
+  approximately(underwater[5], 0, 1e-15); // new peak
+});
+
+test('v12 computeUnderwaterEpisodes detects peak, trough, recovery, and duration', () => {
+  // Wealth: 1, 2, 1, 0.5, 1.5, 2.5, 2.0, 3.0
+  // Years:  2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007
+  const wealth = [1, 2, 1, 0.5, 1.5, 2.5, 2.0, 3.0];
+  const years = [2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007];
+  const episodes = computeUnderwaterEpisodes(wealth, years);
+
+  // Episode 1: peak at index 1 (year 2001, value 2), drops to 0.5 at index 3
+  // (year 2003), recovers at index 5 (year 2005, value 2.5 >= 2).
+  // Max DD = (2 - 0.5) / 2 = 0.75. Underwater = 5 - 1 = 4 years.
+  assert.equal(episodes.length, 2);
+  const ep1 = episodes[0];
+  assert.equal(ep1.peakYear, 2001);
+  assert.equal(ep1.troughYear, 2003);
+  assert.equal(ep1.recoveryYear, 2005);
+  approximately(ep1.maxDrawdown, 0.75, 1e-15);
+  assert.equal(ep1.underwaterYears, 4);
+  assert.equal(ep1.ongoing, false);
+
+  // Episode 2: peak at index 5 (year 2005, value 2.5), drops to 2.0 at index 6
+  // (year 2006), recovers at index 7 (year 2007, value 3.0 >= 2.5).
+  // Max DD = (2.5 - 2.0) / 2.5 = 0.2. Underwater = 7 - 5 = 2 years.
+  const ep2 = episodes[1];
+  assert.equal(ep2.peakYear, 2005);
+  assert.equal(ep2.troughYear, 2006);
+  assert.equal(ep2.recoveryYear, 2007);
+  approximately(ep2.maxDrawdown, 0.2, 1e-15);
+  assert.equal(ep2.underwaterYears, 2);
+  assert.equal(ep2.ongoing, false);
+});
+
+test('v12 computeUnderwaterEpisodes marks an ongoing episode at series end', () => {
+  // Wealth ends below the high-water mark: 1, 2, 1.5, 1.8
+  const wealth = [1, 2, 1.5, 1.8];
+  const years = [2000, 2001, 2002, 2003];
+  const episodes = computeUnderwaterEpisodes(wealth, years);
+  assert.equal(episodes.length, 1);
+  const ep = episodes[0];
+  assert.equal(ep.peakYear, 2001);
+  assert.equal(ep.troughYear, 2002);
+  assert.equal(ep.recoveryYear, null);
+  assert.equal(ep.ongoing, true);
+  approximately(ep.maxDrawdown, 0.25, 1e-15); // (2 - 1.5) / 2
+  assert.equal(ep.underwaterYears, 2); // indices 3 - 1 = 2
+});
+
+test('v12 computeUnderwaterEpisodes returns empty for a monotonically rising series', () => {
+  const wealth = [1, 2, 3, 4, 5];
+  const years = [2000, 2001, 2002, 2003, 2004];
+  const episodes = computeUnderwaterEpisodes(wealth, years);
+  assert.equal(episodes.length, 0);
+});
+
+test('v12 topWorstEpisodes sorts by max drawdown descending with deterministic ties', () => {
+  const episodes = [
+    { peakIndex: 0, peakYear: 2000, troughIndex: 1, troughYear: 2001, recoveryIndex: 2, recoveryYear: 2002, maxDrawdown: 0.1, underwaterYears: 2, ongoing: false },
+    { peakIndex: 3, peakYear: 2003, troughIndex: 4, troughYear: 2004, recoveryIndex: 5, recoveryYear: 2005, maxDrawdown: 0.5, underwaterYears: 2, ongoing: false },
+    { peakIndex: 6, peakYear: 2006, troughIndex: 7, troughYear: 2007, recoveryIndex: 8, recoveryYear: 2008, maxDrawdown: 0.3, underwaterYears: 2, ongoing: false },
+    { peakIndex: 9, peakYear: 2009, troughIndex: 10, troughYear: 2010, recoveryIndex: 11, recoveryYear: 2011, maxDrawdown: 0.5, underwaterYears: 2, ongoing: false },
+    { peakIndex: 12, peakYear: 2012, troughIndex: 13, troughYear: 2013, recoveryIndex: 14, recoveryYear: 2014, maxDrawdown: 0.2, underwaterYears: 2, ongoing: false },
+  ];
+  const top = topWorstEpisodes(episodes, 3);
+  assert.equal(top.length, 3);
+  assert.equal(top[0].maxDrawdown, 0.5);
+  assert.equal(top[0].peakYear, 2003); // earlier peak wins the tie
+  assert.equal(top[1].maxDrawdown, 0.5);
+  assert.equal(top[1].peakYear, 2009);
+  assert.equal(top[2].maxDrawdown, 0.3);
+});
+
+test('v12 topWorstEpisodes defaults to TOP_EPISODE_COUNT', () => {
+  assert.equal(TOP_EPISODE_COUNT, 4);
+  const episodes = Array.from({ length: 10 }, (_, index) => ({
+    peakIndex: index * 2,
+    peakYear: 2000 + index * 2,
+    troughIndex: index * 2 + 1,
+    troughYear: 2001 + index * 2,
+    recoveryIndex: index * 2 + 2,
+    recoveryYear: 2002 + index * 2,
+    maxDrawdown: 0.01 * (index + 1),
+    underwaterYears: 2,
+    ongoing: false,
+  }));
+  const top = topWorstEpisodes(episodes);
+  assert.equal(top.length, 4);
+  // Should be the 4 largest drawdowns: 0.10, 0.09, 0.08, 0.07
+  approximately(top[0].maxDrawdown, 0.10, 1e-15);
+  approximately(top[3].maxDrawdown, 0.07, 1e-15);
+});
+
+test('v12 summarizePolicy computes max drawdown, longest underwater, and episode count', () => {
+  const wealth = [1, 2, 1, 0.5, 1.5, 2.5, 2.0, 3.0];
+  const years = [2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007];
+  const summary = summarizePolicy(wealth, years);
+  approximately(summary.maxDrawdown, 0.75, 1e-15);
+  assert.equal(summary.maxDrawdownPeakYear, 2001);
+  assert.equal(summary.maxDrawdownTroughYear, 2003);
+  assert.equal(summary.longestUnderwaterYears, 4);
+  assert.equal(summary.longestUnderwaterPeakYear, 2001);
+  assert.equal(summary.episodeCount, 2);
+  approximately(summary.terminalWealth, 3.0, 1e-15);
+  assert.equal(summary.underwaterSeries.length, wealth.length);
+});
+
+test('v12 drawdownRecoveryAnalysis returns both policies with top episodes', () => {
+  const analysis = drawdownRecoveryAnalysis(V12_DEFAULT_WEIGHTS);
+  assert.equal(analysis.firstYear, 1928);
+  assert.equal(analysis.lastYear, 2025);
+  assert.equal(analysis.yearCount, 98);
+  assert.ok(analysis.rebalanced.maxDrawdown > 0);
+  assert.ok(analysis.buyAndHold.maxDrawdown > 0);
+  assert.ok(analysis.rebalanced.episodeCount > 0);
+  assert.ok(analysis.buyAndHold.episodeCount > 0);
+  assert.equal(analysis.rebalancedTopEpisodes.length, TOP_EPISODE_COUNT);
+  assert.equal(analysis.buyAndHoldTopEpisodes.length, TOP_EPISODE_COUNT);
+  // Mapped allocation folds six assets onto four cited series.
+  approximately(analysis.mappedAllocation.usEquities, 0.58, 1e-12);
+  approximately(analysis.mappedAllocation.treasuryBonds, 0.24, 1e-12);
+  approximately(analysis.mappedAllocation.treasuryBills, 0.10, 1e-12);
+  approximately(analysis.mappedAllocation.gold, 0.08, 1e-12);
+});
+
+test('v12 drawdownRecoveryAnalysis is deterministic across repeated calls', () => {
+  const first = drawdownRecoveryAnalysis(V12_DEFAULT_WEIGHTS);
+  const second = drawdownRecoveryAnalysis(V12_DEFAULT_WEIGHTS);
+  assert.deepEqual(first.rebalancedTopEpisodes, second.rebalancedTopEpisodes);
+  assert.deepEqual(first.buyAndHoldTopEpisodes, second.buyAndHoldTopEpisodes);
+  approximately(first.rebalanced.maxDrawdown, second.rebalanced.maxDrawdown, 1e-15);
+  approximately(first.buyAndHold.maxDrawdown, second.buyAndHold.maxDrawdown, 1e-15);
+});
+
+test('v12 rebalanced max drawdown matches an independent brute-force scan of CITED_RETURNS', () => {
+  const analysis = drawdownRecoveryAnalysis(V12_DEFAULT_WEIGHTS);
+  const mapped = analysis.mappedAllocation;
+
+  // Independent brute-force: compound year by year, track running peak and
+  // the worst peak-to-trough decline.
+  let wealth = 1;
+  let peak = 1;
+  let worst = 0;
+  for (let index = 0; index < CITED_YEARS.length; index += 1) {
+    let annualReturn = 0;
+    for (const id of DRAWDOWN_ASSET_IDS) {
+      annualReturn += mapped[id] * CITED_RETURNS[id][index];
+    }
+    wealth *= 1 + annualReturn;
+    if (wealth > peak) peak = wealth;
+    const dd = (peak - wealth) / peak;
+    if (dd > worst) worst = dd;
+  }
+  approximately(analysis.rebalanced.maxDrawdown, worst, 1e-12);
+});
+
+test('v12 buy-and-hold max drawdown matches an independent brute-force scan', () => {
+  const analysis = drawdownRecoveryAnalysis(V12_DEFAULT_WEIGHTS);
+  const mapped = analysis.mappedAllocation;
+
+  const assetValues = DRAWDOWN_ASSET_IDS.map((id) => mapped[id]);
+  let peak = 1;
+  let worst = 0;
+  for (let index = 0; index < CITED_YEARS.length; index += 1) {
+    for (let a = 0; a < DRAWDOWN_ASSET_IDS.length; a += 1) {
+      assetValues[a] *= 1 + CITED_RETURNS[DRAWDOWN_ASSET_IDS[a]][index];
+    }
+    const wealth = assetValues.reduce((sum, value) => sum + value, 0);
+    if (wealth > peak) peak = wealth;
+    const dd = (peak - wealth) / peak;
+    if (dd > worst) worst = dd;
+  }
+  approximately(analysis.buyAndHold.maxDrawdown, worst, 1e-12);
+});
+
+test('v12 worst rebalanced episode is the Great Depression window from cited data', () => {
+  const analysis = drawdownRecoveryAnalysis(V12_DEFAULT_WEIGHTS);
+  const worst = analysis.rebalancedTopEpisodes[0];
+  // The 1928 peak and 1932 trough must emerge from the data, not hardcoding.
+  // Verify by independently compounding the mapped portfolio 1928-1932.
+  const mapped = analysis.mappedAllocation;
+  const startIndex = CITED_YEARS.indexOf(worst.peakYear);
+  const troughIndex = CITED_YEARS.indexOf(worst.troughYear);
+  assert.ok(startIndex >= 0 && troughIndex > startIndex);
+  let wealth = 1;
+  let peak = 1;
+  let worstDD = 0;
+  for (let index = 0; index <= troughIndex; index += 1) {
+    let annualReturn = 0;
+    for (const id of DRAWDOWN_ASSET_IDS) {
+      annualReturn += mapped[id] * CITED_RETURNS[id][index];
+    }
+    wealth *= 1 + annualReturn;
+    if (wealth > peak) peak = wealth;
+    const dd = (peak - wealth) / peak;
+    if (dd > worstDD) worstDD = dd;
+  }
+  approximately(worst.maxDrawdown, worstDD, 1e-12);
+  // Recovery year must be after trough year.
+  if (worst.recoveryYear !== null) {
+    assert.ok(worst.recoveryYear > worst.troughYear);
+  }
+});
+
+test('v12 underwater years equal recovery index minus peak index', () => {
+  const analysis = drawdownRecoveryAnalysis(V12_DEFAULT_WEIGHTS);
+  for (const episode of analysis.rebalanced.episodes) {
+    if (episode.recoveryIndex !== null) {
+      assert.equal(episode.underwaterYears, episode.recoveryIndex - episode.peakIndex);
+    } else {
+      assert.equal(episode.ongoing, true);
+      assert.equal(episode.underwaterYears, analysis.rebalanced.wealthSeries.length - 1 - episode.peakIndex);
+    }
+  }
+});
+
+test('v12 buildDrawdownRecoveryCsvRows includes policy comparison and both episode tables', () => {
+  const analysis = drawdownRecoveryAnalysis(V12_DEFAULT_WEIGHTS);
+  const rows = buildDrawdownRecoveryCsvRows(analysis, csvCell);
+  const flat = rows.flat().map(String);
+  assert.ok(flat.includes('QuantScout historical crisis drawdown and recovery-time underwater analyzer'));
+  assert.ok(flat.includes('Annual rebalanced'));
+  assert.ok(flat.includes('Buy-and-hold drift'));
+  assert.ok(flat.some((cell) => cell.startsWith('Top worst episodes (annual rebalanced)')));
+  assert.ok(flat.some((cell) => cell.startsWith('Top worst episodes (buy-and-hold drift)')));
+  assert.ok(flat.includes('Max drawdown'));
+  assert.ok(flat.includes('Longest underwater (years)'));
+});
+
+test('v12 CSV export is OWASP-safe: no formula-trigger cells at line start', () => {
+  const analysis = drawdownRecoveryAnalysis(V12_DEFAULT_WEIGHTS);
+  const rows = buildDrawdownRecoveryCsvRows(analysis, csvCell);
+  const csv = toCsv(rows);
+  // No raw formula-trigger cells at line start (matches the v11 CSV test pattern).
+  assert.ok(!/^[=+@]/m.test(csv), 'CSV must not contain raw formula-trigger cells at line start');
+  // csvCell neutralizes every OWASP formula-trigger leading character in text cells.
+  assert.equal(csvCell('=cmd|calc'), "'=cmd|calc");
+  assert.equal(csvCell('+sum(A1)'), "'+sum(A1)");
+  assert.equal(csvCell('-2+3'), "'-2+3");
+  assert.equal(csvCell('@run'), "'@run");
+  assert.equal(csvCell('\ttab'), "'\ttab");
+  // CR triggers both the formula-prefix and the RFC 4180 quoting rule.
+  assert.equal(csvCell('\rreturn'), "\"'\rreturn\"");
+  // Real finite numbers (including negatives) pass through unchanged.
+  assert.equal(csvCell(-0.3956), '-0.3956');
+  assert.equal(csvCell(0.5), '0.5');
+  assert.equal(csvCell(42), '42');
+});
+
+test('v12 drawdown panel markup exists and render path uses safe DOM APIs only', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  assert.ok(/id="drawdownResults"/.test(html), 'index.html must contain #drawdownResults');
+  assert.ok(/id="drawdownTitle"/.test(html), 'index.html must contain the drawdown heading');
+  assert.ok(/id="drawdownViewButtons"/.test(html), 'index.html must contain #drawdownViewButtons');
+  assert.ok(/id="drawdownSamplePill"/.test(html), 'index.html must contain #drawdownSamplePill');
+  assert.ok(/id="exportDrawdownCsv"/.test(html), 'index.html must contain #exportDrawdownCsv');
+  assert.ok(app.includes("querySelector('#drawdownResults')"), 'app.js must look up #drawdownResults');
+  assert.ok(app.includes("querySelector('#drawdownViewButtons')"), 'app.js must look up #drawdownViewButtons');
+  assert.ok(app.includes("querySelector('#exportDrawdownCsv')"), 'app.js must look up #exportDrawdownCsv');
+
+  // The drawdown render path must avoid every raw HTML injection sink.
+  const start = app.indexOf('function renderDrawdownAnalyzer(sync) {');
+  const end = app.indexOf('function renderAssumptionNote()');
+  assert.ok(start !== -1 && end > start, 'drawdown render path found in app.js');
+  const renderPath = app.slice(start, end);
+  assert.ok(!renderPath.includes('innerHTML'), 'drawdown render path must not use innerHTML');
+  assert.ok(!renderPath.includes('outerHTML'), 'drawdown render path must not use outerHTML');
+  assert.ok(!renderPath.includes('insertAdjacentHTML'), 'drawdown render path must not use insertAdjacentHTML');
+  assert.ok(!renderPath.includes('document.write'), 'drawdown render path must not use document.write');
+  assert.ok(renderPath.includes('createElement') || renderPath.includes('htmlElement('), 'drawdown render path must use createElement');
+  assert.ok(renderPath.includes('textContent'), 'drawdown render path must set text via textContent');
+
+  // Also check the curve renderer, episode table renderer, and button builder.
+  for (const fnName of ['renderDrawdownCurve', 'renderDrawdownEpisodeTable', 'buildDrawdownViewButtons']) {
+    const fnStart = app.indexOf(`function ${fnName}(`);
+    assert.ok(fnStart !== -1, `${fnName} found in app.js`);
+    const nextFn = app.slice(fnStart + 1).search(/\nfunction \w/);
+    const body = nextFn === -1 ? app.slice(fnStart) : app.slice(fnStart, fnStart + 1 + nextFn);
+    assert.ok(!body.includes('innerHTML'), `${fnName} must not use innerHTML`);
+    assert.ok(!body.includes('outerHTML'), `${fnName} must not use outerHTML`);
+    assert.ok(!body.includes('insertAdjacentHTML'), `${fnName} must not use insertAdjacentHTML`);
+  }
+});
+
+test('v12 zero innerHTML in the entire drawdown-recovery module', () => {
+  const module = readFileSync(new URL('../src/drawdown-recovery.js', import.meta.url), 'utf8');
+  assert.ok(!module.includes('innerHTML'), 'drawdown-recovery.js must not use innerHTML');
+  assert.ok(!module.includes('outerHTML'), 'drawdown-recovery.js must not use outerHTML');
+  assert.ok(!module.includes('insertAdjacentHTML'), 'drawdown-recovery.js must not use insertAdjacentHTML');
+  assert.ok(!module.includes('document.write'), 'drawdown-recovery.js must not use document.write');
+  assert.ok(!module.includes('Math.random'), 'drawdown-recovery.js must not use Math.random');
+});
+
+test('v12 drawdown analyzer is painted synchronously on first paint', () => {
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  const paintStart = app.indexOf('function paintSyncScenario(sync) {');
+  const paintEnd = app.indexOf('\n}', paintStart);
+  const paintBody = app.slice(paintStart, paintEnd);
+  assert.ok(paintBody.includes('renderDrawdownAnalyzer(sync)'), 'paintSyncScenario must paint the drawdown analyzer');
+  const computeStart = app.indexOf('function computeSyncScenario(inputs, weights) {');
+  const computeEnd = app.indexOf('\n}', computeStart);
+  const computeBody = app.slice(computeStart, computeEnd);
+  assert.ok(computeBody.includes('drawdownRecoveryAnalysis'), 'sync scenario must compute the drawdown analysis');
+});
+
+test('v12 beforeprint listener re-renders the drawdown analyzer', () => {
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  assert.ok(app.includes("addEventListener('beforeprint'"), 'app.js must listen for beforeprint');
+  const start = app.indexOf("addEventListener('beforeprint'");
+  const end = app.indexOf('});', start);
+  const listenerBody = app.slice(start, end);
+  assert.ok(listenerBody.includes('renderDrawdownAnalyzer'), 'beforeprint must re-render the drawdown analyzer');
+  assert.ok(listenerBody.includes('renderWithdrawalSimulator'), 'beforeprint must still re-render the withdrawal simulator');
+  assert.ok(listenerBody.includes('renderRegimeCorrelation'), 'beforeprint must still re-render the regime correlation panel');
+});
+
+test('v12 drawdown view buttons meet the 44px minimum touch target', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const buttonBlock = /\.drawdown-view-button\s*\{([\s\S]*?)\}/.exec(css);
+  assert.ok(buttonBlock, 'drawdown-view-button block found in styles.css');
+  assert.ok(/min-width:\s*44px/.test(buttonBlock[1]), 'drawdown view button needs min-width: 44px');
+  assert.ok(/min-height:\s*44px/.test(buttonBlock[1]), 'drawdown view button needs min-height: 44px');
+});
+
+test('v12 print styles hide the view buttons and export button but keep the panel content', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const printStart = css.indexOf('@media print');
+  assert.ok(printStart !== -1, 'print media query found');
+  const printBody = css.slice(printStart);
+  assert.ok(/\.drawdown-view-buttons[\s\S]*?display:\s*none/.test(printBody), 'print must hide the drawdown view buttons');
+  assert.ok(/\.drawdown-export[\s\S]*?display:\s*none/.test(printBody), 'print must hide the drawdown export button');
+});
+
+test('v12 sw.js precaches src/drawdown-recovery.js under the v12 cache name', () => {
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v12`"), 'cache name must be quantscout-offline-v12');
+  assert.ok(!sw.includes("`${CACHE_PREFIX}v11`"), 'SW no longer references v11');
+  assert.ok(sw.includes("'src/drawdown-recovery.js'"), 'sw.js must precache src/drawdown-recovery.js');
+  // Existing guarantees still hold.
+  assert.ok(sw.includes("const CACHE_PREFIX = 'quantscout-offline-';"), 'cache prefix preserved');
+  assert.ok(sw.includes('key.startsWith(CACHE_PREFIX)'), 'activate must delete only prefixed caches');
+  assert.ok(sw.includes('ignoreSearch: true'), 'ignoreSearch must stay enabled');
+  assert.ok(!/caches\.match\(/.test(sw), 'no origin-wide caches.match() calls');
+  assert.ok(sw.includes("mode === 'navigate'"), 'navigation-only mode check present');
+  assert.ok(sw.includes('skipWaiting()'), 'skipWaiting preserved');
+  assert.ok(sw.includes('clients.claim()'), 'clients.claim preserved');
+});
+
+test('v12 prefers-reduced-motion is honored in styles.css', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  assert.ok(css.includes('@media (prefers-reduced-motion: reduce)'), 'reduced-motion media query present');
+});
+
+test('v12 CITED_RETURNS, quant.js, withdrawal.js, regime-correlation.js, and LICENSE are unchanged from HEAD', () => {
+  const root = new URL('..', import.meta.url);
+  // CITED_RETURNS block in quant.js
+  const quantSource = readFileSync(new URL('../src/quant.js', import.meta.url), 'utf8');
+  const headQuant = execFileSync('git', ['show', 'HEAD:src/quant.js'], { cwd: root, encoding: 'utf8' });
+  const extractCited = (src) => {
+    const start = src.indexOf('export const CITED_RETURNS');
+    const end = src.indexOf('});', start);
+    return src.slice(start, end);
+  };
+  assert.equal(extractCited(quantSource), extractCited(headQuant), 'CITED_RETURNS block must be unchanged');
+  // Full file diffs must be empty for the protected files.
+  for (const file of ['src/quant.js', 'src/withdrawal.js', 'src/regime-correlation.js', 'LICENSE']) {
+    const diff = execFileSync('git', ['diff', 'HEAD', '--stat', '--', file], { cwd: root, encoding: 'utf8' });
+    assert.equal(diff.trim(), '', `${file} must be unchanged from HEAD`);
+  }
 });

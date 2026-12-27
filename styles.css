@@ -1662,6 +1662,218 @@ input[type="range"] {
   margin-top: 1rem;
 }
 
+.drawdown-panel {
+  margin-top: 1.2rem;
+}
+
+.drawdown-view-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.75rem 0 1rem;
+}
+
+.drawdown-view-buttons > span {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 800;
+}
+
+.drawdown-buttons {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.drawdown-view-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 0.88rem;
+  font-weight: 800;
+  transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
+}
+
+.drawdown-view-button:hover {
+  border-color: var(--accent);
+}
+
+.drawdown-view-button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.drawdown-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.75rem;
+  margin: 0.75rem 0 1rem;
+}
+
+.drawdown-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-strong);
+}
+
+.drawdown-card-label {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.drawdown-card-value {
+  font-family: var(--font-mono);
+  font-size: 1.35rem;
+  color: var(--text);
+}
+
+.drawdown-card-note {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.drawdown-table-wrap {
+  margin-bottom: 1rem;
+  overflow-x: auto;
+}
+
+.drawdown-table {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.drawdown-table th,
+.drawdown-table td {
+  padding: 0.55rem 0.5rem;
+  border: 1px solid var(--border);
+  text-align: center;
+}
+
+.drawdown-table thead th {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  font-weight: 800;
+  background: var(--surface-strong);
+}
+
+.drawdown-table tbody th {
+  text-align: left;
+  color: var(--text);
+  font-weight: 700;
+  background: var(--surface-strong);
+}
+
+.drawdown-table td {
+  font-family: var(--font-mono);
+  font-size: 0.92rem;
+}
+
+.drawdown-ongoing-badge {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: var(--warning-soft);
+  color: var(--text);
+}
+
+.drawdown-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin: 0.5rem 0;
+}
+
+.drawdown-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.drawdown-legend-dot {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+}
+
+.drawdown-legend-dot.rebalanced {
+  background: var(--accent);
+}
+
+.drawdown-legend-dot.drift {
+  background: var(--warning);
+}
+
+.drawdown-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.drawdown-line.rebalanced {
+  stroke: var(--accent);
+}
+
+.drawdown-line.drift {
+  stroke: var(--warning);
+}
+
+.drawdown-summary {
+  margin: 0.75rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+.drawdown-disclaimer {
+  margin: 0.5rem 0 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid color-mix(in srgb, var(--warning) 42%, transparent);
+  border-radius: var(--radius-sm);
+  background: var(--warning-soft);
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.drawdown-export {
+  margin-top: 1rem;
+}
+
+.drawdown-subhead {
+  margin: 1rem 0 0.5rem;
+  color: var(--text);
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
 @media (max-width: 980px) {
   .studio-grid,
   .charts-grid,
@@ -1985,6 +2197,90 @@ input[type="range"] {
   }
 
   .regime-correlation-disclaimer {
+    border: 1px solid #999;
+    background: white;
+    color: #333;
+  }
+
+  .drawdown-view-buttons,
+  .drawdown-export {
+    display: none;
+  }
+
+  .drawdown-card-grid {
+    gap: 0.4rem;
+  }
+
+  .drawdown-card {
+    padding: 0.5rem;
+    border: 1px solid #999;
+    border-radius: 0;
+    background: white;
+    break-inside: avoid;
+  }
+
+  .drawdown-card-value {
+    color: black;
+  }
+
+  .drawdown-card-label,
+  .drawdown-card-note,
+  .drawdown-summary {
+    color: #333;
+  }
+
+  .drawdown-table {
+    min-width: 0;
+    font-size: 9pt;
+  }
+
+  .drawdown-table th,
+  .drawdown-table td {
+    border: 1px solid #999;
+    padding: 0.3rem 0.4rem;
+  }
+
+  .drawdown-table thead th,
+  .drawdown-table tbody th {
+    background: white;
+    color: #333;
+  }
+
+  .drawdown-legend {
+    display: none;
+  }
+
+  .drawdown-panel .chart-frame {
+    display: block;
+    min-height: 0;
+    border: 1px solid #999;
+    border-radius: 0;
+    background: white;
+    break-inside: avoid;
+  }
+
+  .drawdown-panel .chart-grid-line {
+    stroke: #ccc;
+  }
+
+  .drawdown-panel .chart-axis {
+    stroke: #999;
+  }
+
+  .drawdown-panel .chart-tick-label,
+  .drawdown-panel .chart-axis-label {
+    fill: #333;
+  }
+
+  .drawdown-panel .drawdown-line.rebalanced {
+    stroke: #1a5fb4;
+  }
+
+  .drawdown-panel .drawdown-line.drift {
+    stroke: #b45309;
+  }
+
+  .drawdown-disclaimer {
     border: 1px solid #999;
     background: white;
     color: #333;

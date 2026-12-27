@@ -48,6 +48,10 @@ import {
   buildRegimeCorrelationCsvRows,
   regimeCorrelationBreakdown,
 } from './regime-correlation.js';
+import {
+  buildDrawdownRecoveryCsvRows,
+  drawdownRecoveryAnalysis,
+} from './drawdown-recovery.js';
 
 const MONTE_CARLO_SEED = 20270110;
 const MONTE_CARLO_PATHS = 1000;
@@ -154,13 +158,16 @@ const PRESETS = [
 ];
 
 const REGIME_CORRELATION_VIEWS = Object.freeze(['calm', 'stress', 'shift']);
+const DRAWDOWN_VIEWS = Object.freeze(['curve', 'episodes', 'compare']);
 
 const state = {
   allocation: { ...DEFAULT_ALLOCATION },
   selectedPreset: 'balanced-builder',
   withdrawalRate: DEFAULT_WITHDRAWAL_RATE,
   regimeCorrelationView: 'calm',
+  drawdownView: 'curve',
   latestRegimeCorrelation: null,
+  latestDrawdownAnalysis: null,
   renderTimer: null,
   renderController: null,
   renderVersion: 0,
@@ -198,6 +205,10 @@ const elements = {
   regimeCorrelationResults: document.querySelector('#regimeCorrelationResults'),
   regimeCorrelationSamplePill: document.querySelector('#regimeCorrelationSamplePill'),
   exportRegimeCorrelationCsv: document.querySelector('#exportRegimeCorrelationCsv'),
+  drawdownViewButtons: document.querySelector('#drawdownViewButtons'),
+  drawdownResults: document.querySelector('#drawdownResults'),
+  drawdownSamplePill: document.querySelector('#drawdownSamplePill'),
+  exportDrawdownCsv: document.querySelector('#exportDrawdownCsv'),
   verdictSharpe: document.querySelector('#verdictSharpe'),
   verdictExpectedReturn: document.querySelector('#verdictExpectedReturn'),
   verdictRealReturn: document.querySelector('#verdictRealReturn'),
@@ -512,6 +523,7 @@ function computeSyncScenario(inputs, weights) {
   });
   const withdrawalComparison = compareWithdrawalRates(weights);
   const regimeCorrelation = regimeCorrelationBreakdown(weights);
+  const drawdownAnalysis = drawdownRecoveryAnalysis(weights);
   return {
     inputs,
     weights,
@@ -529,6 +541,7 @@ function computeSyncScenario(inputs, weights) {
     withdrawalSimulation,
     withdrawalComparison,
     regimeCorrelation,
+    drawdownAnalysis,
   };
 }
 
@@ -597,6 +610,7 @@ function paintSyncScenario(sync) {
   renderRebalanceComparator(sync);
   renderWithdrawalSimulator(sync);
   renderRegimeCorrelation(sync);
+  renderDrawdownAnalyzer(sync);
   elements.riskToleranceOutput.textContent =
     `${sync.inputs.riskTolerance} / 10 · ${riskToleranceLabel(sync.inputs.riskTolerance)}`;
 }
@@ -1592,6 +1606,309 @@ function exportRegimeCorrelationCsv() {
   );
 }
 
+const DRAWDOWN_VIEW_LABELS = Object.freeze({
+  curve: 'Underwater Curve',
+  episodes: 'Top Episodes',
+  compare: 'Policy Compare',
+});
+
+/**
+ * Build the three drawdown view selector buttons. Each button is at least 44
+ * by 44 pixels for touch accessibility and uses aria-pressed for the active
+ * state.
+ */
+function buildDrawdownViewButtons() {
+  const fragment = document.createDocumentFragment();
+  DRAWDOWN_VIEWS.forEach((view) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'drawdown-view-button';
+    button.dataset.view = view;
+    button.setAttribute('aria-pressed', String(view === state.drawdownView));
+    button.textContent = DRAWDOWN_VIEW_LABELS[view];
+    button.addEventListener('click', () => {
+      state.drawdownView = view;
+      updateDrawdownViewButtons();
+      if (state.latestDrawdownAnalysis) {
+        renderDrawdownAnalyzer({ drawdownAnalysis: state.latestDrawdownAnalysis });
+      }
+    });
+    fragment.append(button);
+  });
+  elements.drawdownViewButtons.append(fragment);
+}
+
+function updateDrawdownViewButtons() {
+  elements.drawdownViewButtons.querySelectorAll('.drawdown-view-button').forEach((button) => {
+    button.setAttribute('aria-pressed', String(button.dataset.view === state.drawdownView));
+  });
+}
+
+function drawdownCard(label, value, note) {
+  const card = htmlElement('div', 'drawdown-card');
+  card.append(
+    htmlElement('span', 'drawdown-card-label', label),
+    htmlElement('strong', 'drawdown-card-value', value),
+    htmlElement('small', 'drawdown-card-note', note),
+  );
+  return card;
+}
+
+/**
+ * Render the underwater equity curve SVG for both policies. Built entirely
+ * with createElementNS and textContent. The y axis shows drawdown percentage
+ * below the high-water mark (0% at top, deeper underwater toward the bottom).
+ */
+function renderDrawdownCurve(analysis, container) {
+  const compact = container.clientWidth > 0 && container.clientWidth < 560;
+  const width = compact ? 400 : 1080;
+  const height = compact ? 300 : 360;
+  const margin = { top: 20, right: 24, bottom: 48, left: compact ? 56 : 72 };
+  const innerWidth = width - margin.left - margin.right;
+  const innerHeight = height - margin.top - margin.bottom;
+
+  const rebalancedUnderwater = analysis.rebalanced.underwaterSeries;
+  const driftUnderwater = analysis.buyAndHold.underwaterSeries;
+  const yearLabels = analysis.rebalanced.yearLabels;
+  const pointCount = rebalancedUnderwater.length;
+  const maxDD = Math.max(...rebalancedUnderwater, ...driftUnderwater, 0.01);
+  const maxY = Math.ceil(maxDD * 10) / 10 + 0.05;
+
+  const xScale = (index) => margin.left + (index / (pointCount - 1)) * innerWidth;
+  const yScale = (value) => margin.top + (value / maxY) * innerHeight;
+
+  const svg = svgElement('svg', {
+    viewBox: `0 0 ${width} ${height}`,
+    role: 'img',
+    'aria-labelledby': 'drawdownSvgTitle drawdownSvgDesc',
+  });
+  svg.append(
+    svgElement('title', { id: 'drawdownSvgTitle' }, 'Underwater equity curve: drawdown below high-water mark'),
+    svgElement(
+      'desc',
+      { id: 'drawdownSvgDesc' },
+      `Drawdown percentage below the running peak from ${analysis.firstYear} to ${analysis.lastYear} for annual rebalancing and buy-and-hold drift on cited annual returns.`,
+    ),
+  );
+
+  // Y-axis gridlines and labels (drawdown %).
+  const yTickCount = 5;
+  for (let tickIndex = 0; tickIndex <= yTickCount; tickIndex += 1) {
+    const value = (maxY * tickIndex) / yTickCount;
+    svg.append(
+      svgElement('line', {
+        class: 'chart-grid-line',
+        x1: margin.left,
+        x2: width - margin.right,
+        y1: yScale(value),
+        y2: yScale(value),
+      }),
+      svgElement(
+        'text',
+        { class: 'chart-tick-label', x: margin.left - 10, y: yScale(value) + 4, 'text-anchor': 'end' },
+        `-${(value * 100).toFixed(0)}%`,
+      ),
+    );
+  }
+
+  // X-axis year ticks.
+  const yearTickShares = [0, 0.25, 0.5, 0.75, 1];
+  for (const share of yearTickShares) {
+    const index = Math.round(share * (pointCount - 1));
+    svg.append(svgElement(
+      'text',
+      {
+        class: 'chart-tick-label',
+        x: xScale(index),
+        y: height - margin.bottom + 24,
+        'text-anchor': share === 1 ? 'end' : share === 0 ? 'start' : 'middle',
+      },
+      String(yearLabels[index]),
+    ));
+  }
+
+  svg.append(
+    svgElement('line', {
+      class: 'chart-axis',
+      x1: margin.left,
+      x2: width - margin.right,
+      y1: margin.top,
+      y2: margin.top,
+    }),
+    svgElement('line', {
+      class: 'chart-axis',
+      x1: margin.left,
+      x2: margin.left,
+      y1: margin.top,
+      y2: height - margin.bottom,
+    }),
+    svgElement('text', {
+      class: 'chart-axis-label',
+      x: margin.left + innerWidth / 2,
+      y: height - 6,
+      'text-anchor': 'middle',
+    }, 'Year'),
+    svgElement('text', {
+      class: 'chart-axis-label',
+      transform: `rotate(-90 18 ${margin.top + innerHeight / 2})`,
+      x: 18,
+      y: margin.top + innerHeight / 2,
+      'text-anchor': 'middle',
+    }, 'Drawdown below peak'),
+    svgElement('path', {
+      class: 'drawdown-line rebalanced',
+      d: svgPointPath(rebalancedUnderwater.map((value, index) => ({ x: index, y: value })), xScale, yScale),
+    }),
+    svgElement('path', {
+      class: 'drawdown-line drift',
+      d: svgPointPath(driftUnderwater.map((value, index) => ({ x: index, y: value })), xScale, yScale),
+    }),
+  );
+
+  const legend = htmlElement('div', 'drawdown-legend');
+  for (const [className, label] of [['rebalanced', 'Annual rebalanced'], ['drift', 'Buy-and-hold drift']]) {
+    const item = htmlElement('span', 'drawdown-legend-item');
+    const dot = htmlElement('span', `drawdown-legend-dot ${className}`);
+    dot.setAttribute('aria-hidden', 'true');
+    item.append(dot, document.createTextNode(label));
+    legend.append(item);
+  }
+  const chartFrame = htmlElement('div', 'chart-frame');
+  chartFrame.append(svg);
+  container.append(legend, chartFrame);
+}
+
+/**
+ * Render the top worst episodes table for a single policy.
+ */
+function renderDrawdownEpisodeTable(episodes, policyLabel) {
+  const wrap = htmlElement('div', 'drawdown-table-wrap');
+  wrap.setAttribute('tabindex', '0');
+  wrap.setAttribute('role', 'region');
+  wrap.setAttribute('aria-label', `Top worst drawdown episodes: ${policyLabel}`);
+
+  const table = htmlElement('table', 'drawdown-table');
+  const thead = document.createElement('thead');
+  const headRow = document.createElement('tr');
+  for (const header of ['Episode', 'Peak', 'Trough', 'Recovery', 'Max DD', 'Underwater']) {
+    const th = htmlElement('th', null, header);
+    th.scope = 'col';
+    headRow.append(th);
+  }
+  thead.append(headRow);
+  table.append(thead);
+
+  const tbody = document.createElement('tbody');
+  episodes.forEach((episode, index) => {
+    const tr = document.createElement('tr');
+    const rowHead = htmlElement('th', null, `#${index + 1}`);
+    rowHead.scope = 'row';
+    tr.append(rowHead);
+    tr.append(htmlElement('td', null, String(episode.peakYear)));
+    tr.append(htmlElement('td', null, String(episode.troughYear)));
+    const recoveryCell = htmlElement('td', null, episode.recoveryYear === null ? 'not yet' : String(episode.recoveryYear));
+    if (episode.ongoing) {
+      const badge = htmlElement('span', 'drawdown-ongoing-badge', 'ongoing');
+      badge.setAttribute('aria-hidden', 'true');
+      recoveryCell.append(badge);
+    }
+    tr.append(recoveryCell);
+    tr.append(htmlElement('td', null, formatPercent(episode.maxDrawdown, 1)));
+    tr.append(htmlElement('td', null, `${episode.underwaterYears}y`));
+    tbody.append(tr);
+  });
+  table.append(tbody);
+  wrap.append(table);
+  return wrap;
+}
+
+/**
+ * v12 historical crisis drawdown and recovery-time underwater analyzer panel.
+ * Built entirely with createElement, createElementNS and textContent rather
+ * than any raw HTML parsing sink. Every number is computed from the bundled
+ * CITED_RETURNS table by drawdownRecoveryAnalysis.
+ */
+function renderDrawdownAnalyzer(sync) {
+  const analysis = sync.drawdownAnalysis;
+  state.latestDrawdownAnalysis = analysis;
+  const container = elements.drawdownResults;
+  container.replaceChildren();
+
+  elements.drawdownSamplePill.textContent =
+    `${analysis.firstYear}-${analysis.lastYear} · ${analysis.yearCount} years`;
+
+  // Summary cards row: side-by-side policy comparison.
+  const cardGrid = htmlElement('div', 'drawdown-card-grid');
+  cardGrid.append(
+    drawdownCard(
+      'Max drawdown (rebalanced)',
+      formatPercent(analysis.rebalanced.maxDrawdown, 1),
+      `peak ${analysis.rebalanced.maxDrawdownPeakYear}, trough ${analysis.rebalanced.maxDrawdownTroughYear}`,
+    ),
+    drawdownCard(
+      'Max drawdown (buy-and-hold)',
+      formatPercent(analysis.buyAndHold.maxDrawdown, 1),
+      `peak ${analysis.buyAndHold.maxDrawdownPeakYear}, trough ${analysis.buyAndHold.maxDrawdownTroughYear}`,
+    ),
+    drawdownCard(
+      'Longest underwater (rebalanced)',
+      `${analysis.rebalanced.longestUnderwaterYears} years`,
+      `from peak ${analysis.rebalanced.longestUnderwaterPeakYear}`,
+    ),
+    drawdownCard(
+      'Longest underwater (buy-and-hold)',
+      `${analysis.buyAndHold.longestUnderwaterYears} years`,
+      `from peak ${analysis.buyAndHold.longestUnderwaterPeakYear}`,
+    ),
+  );
+  container.append(cardGrid);
+
+  // View-specific content.
+  if (state.drawdownView === 'curve') {
+    renderDrawdownCurve(analysis, container);
+  } else if (state.drawdownView === 'episodes') {
+    container.append(htmlElement('h3', 'drawdown-subhead', 'Top worst episodes: annual rebalanced'));
+    container.append(renderDrawdownEpisodeTable(analysis.rebalancedTopEpisodes, 'annual rebalanced'));
+    container.append(htmlElement('h3', 'drawdown-subhead', 'Top worst episodes: buy-and-hold drift'));
+    container.append(renderDrawdownEpisodeTable(analysis.buyAndHoldTopEpisodes, 'buy-and-hold drift'));
+  } else if (state.drawdownView === 'compare') {
+    renderDrawdownCurve(analysis, container);
+    container.append(htmlElement('h3', 'drawdown-subhead', 'Top worst episodes: annual rebalanced'));
+    container.append(renderDrawdownEpisodeTable(analysis.rebalancedTopEpisodes, 'annual rebalanced'));
+    container.append(htmlElement('h3', 'drawdown-subhead', 'Top worst episodes: buy-and-hold drift'));
+    container.append(renderDrawdownEpisodeTable(analysis.buyAndHoldTopEpisodes, 'buy-and-hold drift'));
+  }
+
+  // Narrative summary.
+  const worstRebalanced = analysis.rebalancedTopEpisodes[0];
+  const worstDrift = analysis.buyAndHoldTopEpisodes[0];
+  const summary = htmlElement('p', 'drawdown-summary');
+  summary.textContent =
+    `Across the cited ${analysis.firstYear} to ${analysis.lastYear} annual returns, the annual-rebalanced portfolio suffered a maximum peak-to-trough drawdown of ${formatPercent(analysis.rebalanced.maxDrawdown, 1)} (peak ${analysis.rebalanced.maxDrawdownPeakYear}, trough ${analysis.rebalanced.maxDrawdownTroughYear}) and spent at most ${analysis.rebalanced.longestUnderwaterYears} years below its prior high-water mark. `
+    + `Buy-and-hold drift reached ${formatPercent(analysis.buyAndHold.maxDrawdown, 1)} (peak ${analysis.buyAndHold.maxDrawdownPeakYear}, trough ${analysis.buyAndHold.maxDrawdownTroughYear}) with a longest underwater stretch of ${analysis.buyAndHold.longestUnderwaterYears} years. `
+    + `The worst rebalanced episode peaked in ${worstRebalanced.peakYear} and troughed in ${worstRebalanced.troughYear} at ${formatPercent(worstRebalanced.maxDrawdown, 1)}; the worst drift episode peaked in ${worstDrift.peakYear} and troughed in ${worstDrift.troughYear} at ${formatPercent(worstDrift.maxDrawdown, 1)}. `
+    + 'Every episode is computed directly from the cited return table. Past drawdowns do not predict future ones.';
+  container.append(summary);
+
+  const disclaimer = htmlElement('p', 'drawdown-disclaimer');
+  disclaimer.textContent =
+    'Historical analysis only. Every value is computed from the bundled cited 1928-2025 annual return table. The six-asset portfolio is mapped onto the four cited series (international equities and REITs use the S&P 500). Annual data hides within-year drawdowns. This is not financial advice, a recommendation, or a prediction.';
+  container.append(disclaimer);
+}
+
+/**
+ * Export the drawdown and recovery analysis as an OWASP-safe CSV file.
+ */
+function exportDrawdownCsv() {
+  if (!state.latestDrawdownAnalysis) return;
+  const rows = buildDrawdownRecoveryCsvRows(state.latestDrawdownAnalysis, csvCell);
+  downloadFile(
+    'quantscout-drawdown-recovery.csv',
+    toCsv(rows),
+    'text/csv',
+  );
+}
+
 function renderAssumptionNote() {
   const stocks = ASSET_CLASSES.find((asset) => asset.id === 'usEquities');
   const longRun = citedReturnSummary('usEquities');
@@ -2038,13 +2355,16 @@ function initializeEvents() {
   elements.copyLink.addEventListener('click', copyPortfolioLink);
 
   elements.exportRegimeCorrelationCsv.addEventListener('click', exportRegimeCorrelationCsv);
+  elements.exportDrawdownCsv.addEventListener('click', exportDrawdownCsv);
 
-  // Re-render the withdrawal simulator and regime correlation panel before
-  // native print (Cmd+P) so the print memo always reflects current inputs.
+  // Re-render the withdrawal simulator, regime correlation panel, and
+  // drawdown analyzer before native print (Cmd+P) so the print memo always
+  // reflects current inputs.
   window.addEventListener('beforeprint', () => {
     const sync = computeSyncScenario(readInputs(), normalizeWeights(weightArray()));
     renderWithdrawalSimulator(sync);
     renderRegimeCorrelation(sync);
+    renderDrawdownAnalyzer(sync);
   });
 }
 
@@ -2062,6 +2382,7 @@ buildPresetButtons();
 buildAllocationControls();
 buildWithdrawalRateButtons();
 buildRegimeCorrelationViewButtons();
+buildDrawdownViewButtons();
 renderAssumptionNote();
 initializeTheme();
 restoreFromHash();
