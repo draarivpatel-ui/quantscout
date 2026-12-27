@@ -1941,3 +1941,197 @@ export function buildCsvRows(report) {
 export function toCsv(rows) {
   return `${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
 }
+
+// --- Historical Regime Drawdown Stress-Test Matrix (v8) ---
+
+/**
+ * Historical crisis windows drawn from the cited 1928-2025 return series.
+ * Every window uses real rows from CITED_RETURNS. The six-asset portfolio is
+ * mapped onto the four cited series the same way as the held-out backtest:
+ * international equities and REITs stand in for US equities because the source
+ * table has no series for them.
+ */
+export const STRESS_REGIMES = Object.freeze([
+  Object.freeze({
+    id: 'oil-crisis',
+    name: '1973-1974 Oil Crisis',
+    firstYear: 1973,
+    lastYear: 1974,
+    description: 'Stagflation shock: oil embargo, equity bear market, bond losses',
+  }),
+  Object.freeze({
+    id: 'black-monday',
+    name: '1987 Black Monday',
+    firstYear: 1987,
+    lastYear: 1987,
+    description: 'Single-year crash: largest one-day equity decline in history',
+  }),
+  Object.freeze({
+    id: 'dot-com',
+    name: '2000-2002 Dot-Com Crash',
+    firstYear: 2000,
+    lastYear: 2002,
+    description: 'Three-year equity bear market after the technology bubble',
+  }),
+  Object.freeze({
+    id: 'gfc',
+    name: '2008 Global Financial Crisis',
+    firstYear: 2008,
+    lastYear: 2008,
+    description: 'Credit crisis: equities and REITs hit hard, Treasuries rally',
+  }),
+  Object.freeze({
+    id: 'covid',
+    name: '2020 COVID-19 Shock',
+    firstYear: 2020,
+    lastYear: 2020,
+    description: 'Pandemic crash and partial recovery within one calendar year',
+  }),
+  Object.freeze({
+    id: 'rate-hike',
+    name: '2022 Rate-Hike Drawdown',
+    firstYear: 2022,
+    lastYear: 2022,
+    description: 'Synchronized stock and bond losses as rates rose sharply',
+  }),
+]);
+
+/**
+ * Map six-asset portfolio weights onto the four cited return series for
+ * regime stress testing. International equities and REITs fold into US
+ * equities, matching the backtest convention.
+ */
+export function stressTestWeights(weights) {
+  const byId = weightArrayToObject(normalizeWeights(weights));
+  return {
+    usEquities: byId.usEquities + byId.internationalEquities + byId.realEstateReits,
+    treasuryBonds: byId.treasuryBonds,
+    treasuryBills: byId.treasuryBills,
+    gold: byId.gold,
+  };
+}
+
+/**
+ * Compute portfolio performance inside one historical regime window using the
+ * cited annual return series. Returns cumulative return, peak-to-trough max
+ * drawdown within the window, and the worst single year.
+ */
+function regimeWindowMetrics(mappedWeights, firstYear, lastYear) {
+  const startIndex = CITED_YEARS.indexOf(firstYear);
+  const endIndex = CITED_YEARS.indexOf(lastYear);
+  if (startIndex < 0 || endIndex < startIndex) {
+    throw new RangeError(`regime window ${firstYear}-${lastYear} is outside the cited table`);
+  }
+  const ids = ['usEquities', 'treasuryBonds', 'treasuryBills', 'gold'];
+  const annualReturns = [];
+  for (let index = startIndex; index <= endIndex; index += 1) {
+    let annualReturn = 0;
+    for (const id of ids) {
+      annualReturn += mappedWeights[id] * CITED_RETURNS[id][index];
+    }
+    annualReturns.push(annualReturn);
+  }
+  let wealth = 1;
+  const wealthSeries = [1];
+  for (const value of annualReturns) {
+    wealth *= 1 + value;
+    wealthSeries.push(wealth);
+  }
+  const cumulativeReturn = wealthSeries[wealthSeries.length - 1] - 1;
+  const drawdown = maxDrawdown(wealthSeries).maxDrawdown;
+  const worstYear = Math.min(...annualReturns);
+  return { cumulativeReturn, maxDrawdown: drawdown, worstYear, annualReturns };
+}
+
+/**
+ * Stress-test the current portfolio across every historical regime window and
+ * compare against an equal-weight benchmark mapped onto the same four cited
+ * series. All numbers come directly from the bundled CITED_RETURNS table.
+ */
+export function regimeStressTest(weights) {
+  const mapped = stressTestWeights(weights);
+  const equalMapped = stressTestWeights(ASSET_CLASSES.map(() => 1 / ASSET_CLASSES.length));
+  const regimes = STRESS_REGIMES.map((regime) => {
+    const portfolio = regimeWindowMetrics(mapped, regime.firstYear, regime.lastYear);
+    const benchmark = regimeWindowMetrics(equalMapped, regime.firstYear, regime.lastYear);
+    return {
+      id: regime.id,
+      name: regime.name,
+      firstYear: regime.firstYear,
+      lastYear: regime.lastYear,
+      description: regime.description,
+      portfolio: {
+        cumulativeReturn: portfolio.cumulativeReturn,
+        maxDrawdown: portfolio.maxDrawdown,
+        worstYear: portfolio.worstYear,
+      },
+      benchmark: {
+        cumulativeReturn: benchmark.cumulativeReturn,
+        maxDrawdown: benchmark.maxDrawdown,
+        worstYear: benchmark.worstYear,
+      },
+    };
+  });
+  return {
+    regimes,
+    mappedAllocation: mapped,
+    basis: 'annual cited returns 1928-2025; international equities and REITs mapped to the S&P 500 series',
+  };
+}
+
+// --- Zero-Backend Shareable Portfolio Link (v8) ---
+
+const HASH_PARAM = 'weights';
+const HASH_KEY_SEPARATOR = ':';
+const HASH_ENTRY_SEPARATOR = ',';
+
+/**
+ * Encode portfolio weights into a compact URL hash string. Keys are the asset
+ * IDs in ASSET_CLASSES order; values are percentages rounded to two decimals.
+ * Only whitelisted asset IDs are emitted.
+ */
+export function encodeWeightsToHash(weights, assets = ASSET_CLASSES) {
+  const normalized = normalizeWeights(weights, assets);
+  const entries = assets.map((asset, index) => {
+    const percent = Number((normalized[index] * 100).toFixed(2));
+    return `${asset.id}${HASH_KEY_SEPARATOR}${percent}`;
+  });
+  return `#${HASH_PARAM}=${entries.join(HASH_ENTRY_SEPARATOR)}`;
+}
+
+/**
+ * Decode a URL hash string back into a weights object keyed by asset ID.
+ * Returns null for any malformed or hostile input: unknown keys, wrong value
+ * counts, non-numeric values, negative values, or values that do not sum to a
+ * positive total. The caller falls back to defaults on null.
+ */
+export function decodeWeightsFromHash(hash, assets = ASSET_CLASSES) {
+  if (typeof hash !== 'string') return null;
+  const trimmed = hash.startsWith('#') ? hash.slice(1) : hash;
+  if (!trimmed.startsWith(`${HASH_PARAM}=`)) return null;
+  const payload = trimmed.slice(HASH_PARAM.length + 1);
+  if (payload.length === 0) return null;
+
+  const entries = payload.split(HASH_ENTRY_SEPARATOR);
+  if (entries.length !== assets.length) return null;
+
+  const allowedIds = new Set(assets.map((asset) => asset.id));
+  const result = {};
+  let total = 0;
+
+  for (const entry of entries) {
+    const separatorIndex = entry.indexOf(HASH_KEY_SEPARATOR);
+    if (separatorIndex <= 0) return null;
+    const key = entry.slice(0, separatorIndex);
+    const rawValue = entry.slice(separatorIndex + 1);
+    if (!allowedIds.has(key)) return null;
+    if (key in result) return null;
+    const value = Number(rawValue);
+    if (!Number.isFinite(value) || value < 0) return null;
+    result[key] = value;
+    total += value;
+  }
+
+  if (total <= 0) return null;
+  return result;
+}

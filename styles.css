@@ -1053,8 +1053,69 @@ input[type="range"] {
 }
 
 .backtest-panel,
-.export-panel {
+.export-panel,
+.regime-panel {
   margin-top: 1.2rem;
+}
+
+.regime-table-wrap {
+  margin-bottom: 1rem;
+  overflow-x: auto;
+}
+
+.regime-table {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.regime-table th,
+.regime-table td {
+  padding: 0.65rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+}
+
+.regime-table th:first-child {
+  text-align: left;
+}
+
+.regime-table thead th {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.regime-name {
+  display: block;
+  font-weight: 800;
+}
+
+.regime-years {
+  display: block;
+  color: var(--text-soft);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.regime-delta-positive {
+  color: var(--positive);
+  font-weight: 800;
+}
+
+.regime-delta-negative {
+  color: var(--danger);
+  font-weight: 800;
+}
+
+.copy-link-status {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.9rem;
+  padding: 0 0.5rem;
+  color: var(--positive);
+  font-size: 0.85rem;
+  font-weight: 800;
 }
 
 .backtest-panel .chart-frame {
@@ -1249,17 +1310,116 @@ input[type="range"] {
   body {
     background: white;
     color: black;
+    font-size: 11pt;
   }
 
-  .site-header,
-  .export-actions {
+  body::before {
     display: none;
   }
 
-  .panel,
+  .site-header,
+  .export-actions,
+  .skip-link,
+  .notice-banner,
+  .studio-grid,
+  .charts-grid,
+  .insight-grid,
+  .methodology,
+  .site-footer,
+  .noscript-warning,
+  .copy-link-status {
+    display: none;
+  }
+
+  main {
+    width: 100%;
+  }
+
+  .verdict-strip {
+    padding: 0 0 0.5rem;
+  }
+
+  .verdict-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.4rem;
+  }
+
+  .verdict-card,
   .metric-card,
-  .method-grid details {
+  .panel {
+    border: 1px solid #999;
+    border-radius: 0;
     box-shadow: none;
+    background: white;
+    color: black;
     break-inside: avoid;
+  }
+
+  .verdict-card strong,
+  .metric-card strong {
+    color: black;
+  }
+
+  .verdict-label,
+  .metric-label,
+  .verdict-card small,
+  .metric-card small,
+  .chart-caption {
+    color: #333;
+  }
+
+  .metrics-grid {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.4rem;
+  }
+
+  .metric-card {
+    min-height: 0;
+    padding: 0.5rem;
+  }
+
+  .metric-card::after {
+    display: none;
+  }
+
+  .panel {
+    padding: 0.75rem;
+    margin-top: 0.5rem;
+  }
+
+  .regime-table,
+  .backtest-table {
+    min-width: 0;
+    font-size: 9pt;
+  }
+
+  .regime-table th,
+  .regime-table td,
+  .backtest-table th,
+  .backtest-table td {
+    border-bottom: 1px solid #ccc;
+    padding: 0.3rem 0.4rem;
+  }
+
+  .regime-delta-positive,
+  .regime-delta-negative {
+    color: black;
+  }
+
+  .chart-frame {
+    display: none;
+  }
+
+  .section-heading {
+    margin: 0.75rem 0 0.4rem;
+  }
+
+  h1, h2, h3 {
+    color: black;
+  }
+
+  a {
+    color: black;
+    text-decoration: none;
   }
 }

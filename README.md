@@ -17,9 +17,11 @@
 - **Deterministic Monte Carlo:** 1,000 seeded correlated monthly paths over a 5-30 year horizon, with monthly contribution compounding, recurring fees, inflation-adjusted wealth, P10/P50/P90 percentiles, and goal-achievement probability.
 - **Fee comparison in real dollars:** low-fee and high-fee medians come from the same simulated paths as the wealth chart, in today's dollars.
 - **Held-out history test:** your allocation against a 60/40 portfolio and a small ridge regression model on 1992 to 2025 returns, reported gross and net of a proportional transaction cost of 10 bps per one-way rebalance turnover.
+- **Historical regime stress test:** six crisis windows (1973-1974 oil crisis, 1987 Black Monday, 2000-2002 dot-com crash, 2008 GFC, 2020 COVID shock, 2022 rate-hike drawdown) replayed from the cited 1928-2025 return series, showing your portfolio's cumulative return, max drawdown, and worst year against an equal-weight benchmark. Updates live as you adjust weights.
+- **Shareable portfolio link:** one-click copy encodes your current weights into a validated URL hash (`#weights=...`) with strict key whitelisting and graceful malformed-hash dismissal. Zero backend required.
 - **Explainable decision assistant:** transparent concentration, risk-capacity, recurring-fee, short-horizon, and emergency-fund rules with evidence and plain-English explanations.
 - **Interactive dashboard:** auto-normalizing allocation sliders, four student/starter presets, SVG efficient-frontier and Monte Carlo fan charts, fee comparison, keyboard-accessible controls, and JSON/Markdown/CSV report export.
-- **Offline-first:** no external scripts, fonts, images, CDNs, APIs, or package dependencies; includes a service worker (cache `quantscout-offline-v7`, scoped cache reads, `waitUntil`-guarded cache writes and lifecycle calls) and web app manifest when served over HTTP(S).
+- **Offline-first:** no external scripts, fonts, images, CDNs, APIs, or package dependencies; includes a service worker (cache `quantscout-offline-v8`, scoped cache reads, `waitUntil`-guarded cache writes and lifecycle calls) and web app manifest when served over HTTP(S).
 
 ## Run locally
 
@@ -42,7 +44,7 @@ npm test
 npm run check
 ```
 
-`npm test` runs the suite, which contains 165 tests covering covariance and variance math, portfolio ratios, normal-distribution utilities, parametric and historical VaR, parametric historical and Monte Carlo CVaR (Expected Shortfall) with exact tail-mean arithmetic and CVaR-versus-VaR ordering, maximum drawdown, exact frontier feasibility, seeded Monte Carlo reproducibility, the log-normal moment convention and its sampling-error verification, inflation adjustment, contribution compounding, fee drag in real dollars, cited data, the no-lookahead backtest with proportional transaction costs, first-paint pre-population, decision-assistant rules, WCAG border and brand-mark contrast, mobile touch-target sizes, service-worker cache behavior, and CSV formula-injection safety. `npm run check` verifies JavaScript syntax, zero em or en dashes, zero absolute home paths, zero external runtime URL loads, and DOM ID parity between the scripts and the markup.
+`npm test` runs the suite, which contains 190 tests covering covariance and variance math, portfolio ratios, normal-distribution utilities, parametric and historical VaR, parametric historical and Monte Carlo CVaR (Expected Shortfall) with exact tail-mean arithmetic and CVaR-versus-VaR ordering, maximum drawdown, exact frontier feasibility, seeded Monte Carlo reproducibility, the log-normal moment convention and its sampling-error verification, inflation adjustment, contribution compounding, fee drag in real dollars, cited data, the no-lookahead backtest with proportional transaction costs, first-paint pre-population, decision-assistant rules, WCAG border and brand-mark contrast, mobile touch-target sizes, service-worker cache behavior, CSV formula-injection safety, historical regime stress-test math against the bundled cited series, and shareable-link hash encode/decode round-trip with malformed and hostile input rejection. `npm run check` verifies JavaScript syntax, zero em or en dashes, zero absolute home paths, zero external runtime URL loads, and DOM ID parity between the scripts and the markup.
 
 ## Project structure
 
@@ -55,7 +57,7 @@ npm run check
 │   ├── monte-carlo-async.js # Time-sliced cancellable Monte Carlo scheduler
 │   └── quant.js            # Dependency-free quantitative finance engine
 ├── tests/
-│   └── quant.test.mjs      # 165 node:test validation tests
+│   └── quant.test.mjs      # 190 node:test validation tests
 ├── scripts/
 │   └── check.mjs           # Static check: syntax, dashes, home paths, URLs, DOM IDs
 ├── sw.js                   # Offline cache service worker
@@ -105,6 +107,25 @@ Limits:
 - The ridge settings were fixed before the first run and were not tuned on these results.
 - QuantScout's allocation was chosen knowing this history, so only the ridge model is a true forecast test.
 - Thirty-four yearly returns are a small sample, so gaps this small mean little. Annual data also hides drawdowns within a year.
+
+## Historical regime stress test
+
+Six crisis windows are replayed from the cited 1928-2025 annual return series. Your six-asset mix is mapped onto the four cited series (international equities and REITs use the S&P 500, matching the backtest convention). The equal-weight benchmark splits 25% across each cited series. All values below are for the default Balanced Builder allocation and update live as you adjust weights.
+
+| Regime | Your return | Your max drawdown | Your worst year | Equal-wt return | Equal-wt max drawdown | vs Equal-wt |
+|---|---:|---:|---:|---:|---:|---:|
+| 1973-1974 Oil Crisis | -9.3% | 9.3% | -8.5% | 6.5% | 0.3% | -15.8% |
+| 1987 Black Monday | 4.7% | 0.0% | 4.7% | 7.2% | 0.0% | -2.4% |
+| 2000-2002 Dot-Com Crash | -12.6% | 12.6% | -6.9% | -9.6% | 9.6% | -3.1% |
+| 2008 Global Financial Crisis | -15.9% | 15.9% | -15.9% | -14.0% | 14.0% | -1.9% |
+| 2020 COVID-19 Shock | 15.1% | 0.0% | 15.1% | 15.0% | 0.0% | +0.2% |
+| 2022 Rate-Hike Drawdown | -14.5% | 14.5% | -14.5% | -11.6% | 11.6% | -2.9% |
+
+The default mix cushioned the 2000-2002 dot-com crash and the 2008 GFC relative to an equal-weight benchmark because its 24% Treasury bond and 10% T-bill allocation rallied during those flights to quality. It lagged in 1973-1974 because the equal-weight benchmark's larger gold and T-bill shares held up better during stagflation. Annual data hides within-year drawdowns, so the 1987 and 2020 single-year windows show zero max drawdown even though both had severe intra-year crashes.
+
+## Shareable portfolio link
+
+The Copy Portfolio Link button encodes the current allocation into a URL hash like `#weights=usEquities:32,internationalEquities:16,treasuryBonds:24,treasuryBills:10,gold:8,realEstateReits:10`. Opening that link restores the exact weights. The decoder enforces a strict asset-ID whitelist, rejects duplicate keys, negative values, non-numeric values, wrong entry counts, and all-zero portfolios. A malformed hash is silently ignored on boot with zero console errors, falling back to the default allocation. No data ever leaves the browser.
 
 ## Methodology notes
 

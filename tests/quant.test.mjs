@@ -15,6 +15,7 @@ import {
   ILLUSTRATIVE_HISTORY_IDS,
   LOW_INDEX_FEE_RATE,
   REAL_DOLLAR_BASIS,
+  STRESS_REGIMES,
   analyzeDecisionProfile,
   backtestWeights,
   buildCovarianceMatrix,
@@ -26,8 +27,10 @@ import {
   createMonteCarloSimulation,
   createSeededRandom,
   csvCell,
+  decodeWeightsFromHash,
   dot,
   efficientFrontier,
+  encodeWeightsToHash,
   feeDragFromSimulation,
   futureValueWithFee,
   historicalPortfolioReturns,
@@ -48,6 +51,7 @@ import {
   portfolioVariance,
   portfolioVolatility,
   quantile,
+  regimeStressTest,
   ridgeAllocationForYear,
   ridgeForecast,
   runHeldOutBacktest,
@@ -55,6 +59,7 @@ import {
   sharpeRatio,
   simulateMonteCarlo,
   solveLinearSystem,
+  stressTestWeights,
   toCsv,
 } from '../src/quant.js';
 import { runMonteCarloSimulationBatches } from '../src/monte-carlo-async.js';
@@ -1328,7 +1333,7 @@ test('pre-populated assistant summary matches the default decision profile', () 
   assert.equal(match[1], decision.summary);
 });
 
-test('WCAG 1.4.11 border contrast, live status role, and v7 navigation-only SW hold', () => {
+test('WCAG 1.4.11 border contrast, live status role, and v8 navigation-only SW hold', () => {
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
@@ -1370,7 +1375,7 @@ test('WCAG 1.4.11 border contrast, live status role, and v7 navigation-only SW h
     }
   }
   assert.ok(/id="calculationStatus"[^>]*role="status"[^>]*aria-live="polite"/.test(html), 'status pill must expose polite status role');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v7`"), 'SW cache version bumped to v7');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v8`"), 'SW cache version bumped to v8');
   assert.ok(sw.includes("event.request.mode === 'navigate'"), 'SW fallback restricted to navigations');
   assert.ok(sw.includes('ignoreSearch: true'), 'SW cache.match uses ignoreSearch for query-string navigations');
 });
@@ -1736,12 +1741,12 @@ test('buildCsvRows includes CVaR metrics in the key metrics section', () => {
 
 // --- Service worker behavioral tests ---
 
-test('sw.js v7: cache name, waitUntil wrapping, scoped reads, synchronous cache.put guard', () => {
+test('sw.js v8: cache name, waitUntil wrapping, scoped reads, synchronous cache.put guard', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
 
-  // Cache name is v7.
-  assert.ok(sw.includes("`${CACHE_PREFIX}v7`"), 'SW cache name is quantscout-offline-v7');
-  assert.ok(!sw.includes("`${CACHE_PREFIX}v6`"), 'SW no longer references v6');
+  // Cache name is v8.
+  assert.ok(sw.includes("`${CACHE_PREFIX}v8`"), 'SW cache name is quantscout-offline-v8');
+  assert.ok(!sw.includes("`${CACHE_PREFIX}v7`"), 'SW no longer references v7');
 
   // skipWaiting is inside install waitUntil chain.
   const installMatch = sw.match(/addEventListener\('install',[\s\S]*?\}\);/);
@@ -1813,4 +1818,229 @@ test('sw.js v7: cache name, waitUntil wrapping, scoped reads, synchronous cache.
     waitUntilBlock.includes('cache.put('),
     'cache.put is inside the waitUntil promise chain',
   );
+});
+
+// --- v8: Historical Regime Drawdown Stress-Test Matrix ---
+
+test('stress regimes use only years present in the cited 1928-2025 series', () => {
+  for (const regime of STRESS_REGIMES) {
+    assert.ok(CITED_YEARS.includes(regime.firstYear), `${regime.id} firstYear ${regime.firstYear} is cited`);
+    assert.ok(CITED_YEARS.includes(regime.lastYear), `${regime.id} lastYear ${regime.lastYear} is cited`);
+    assert.ok(regime.firstYear <= regime.lastYear, `${regime.id} window is valid`);
+  }
+});
+
+test('stressTestWeights maps six assets onto four cited series and sums to one', () => {
+  const mapped = stressTestWeights([0.32, 0.16, 0.24, 0.10, 0.08, 0.10]);
+  approximately(mapped.usEquities, 0.32 + 0.16 + 0.10, 1e-12);
+  approximately(mapped.treasuryBonds, 0.24, 1e-12);
+  approximately(mapped.treasuryBills, 0.10, 1e-12);
+  approximately(mapped.gold, 0.08, 1e-12);
+  approximately(
+    Object.values(mapped).reduce((sum, value) => sum + value, 0),
+    1,
+    1e-12,
+  );
+});
+
+test('regimeStressTest returns one entry per defined regime with finite metrics', () => {
+  const result = regimeStressTest([0.32, 0.16, 0.24, 0.10, 0.08, 0.10]);
+  assert.equal(result.regimes.length, STRESS_REGIMES.length);
+  for (const regime of result.regimes) {
+    assert.ok(Number.isFinite(regime.portfolio.cumulativeReturn));
+    assert.ok(Number.isFinite(regime.portfolio.maxDrawdown));
+    assert.ok(Number.isFinite(regime.portfolio.worstYear));
+    assert.ok(Number.isFinite(regime.benchmark.cumulativeReturn));
+    assert.ok(Number.isFinite(regime.benchmark.maxDrawdown));
+    assert.ok(Number.isFinite(regime.benchmark.worstYear));
+    assert.ok(regime.portfolio.maxDrawdown >= 0);
+    assert.ok(regime.benchmark.maxDrawdown >= 0);
+  }
+});
+
+test('regimeStressTest 2008 GFC matches a direct hand computation for 100% US equities', () => {
+  const result = regimeStressTest([1, 0, 0, 0, 0, 0]);
+  const gfc = result.regimes.find((regime) => regime.id === 'gfc');
+  assert.ok(gfc, 'GFC regime present');
+  const index2008 = CITED_YEARS.indexOf(2008);
+  const equityReturn2008 = CITED_RETURNS.usEquities[index2008];
+  approximately(gfc.portfolio.cumulativeReturn, equityReturn2008, 1e-12);
+  approximately(gfc.portfolio.worstYear, equityReturn2008, 1e-12);
+  // Single-year window: max drawdown equals the loss when the return is negative.
+  approximately(gfc.portfolio.maxDrawdown, Math.max(0, -equityReturn2008), 1e-12);
+});
+
+test('regimeStressTest dot-com window compounds three real cited years for 100% US equities', () => {
+  const result = regimeStressTest([1, 0, 0, 0, 0, 0]);
+  const dotcom = result.regimes.find((regime) => regime.id === 'dot-com');
+  assert.ok(dotcom, 'dot-com regime present');
+  const i2000 = CITED_YEARS.indexOf(2000);
+  const i2001 = CITED_YEARS.indexOf(2001);
+  const i2002 = CITED_YEARS.indexOf(2002);
+  const r2000 = CITED_RETURNS.usEquities[i2000];
+  const r2001 = CITED_RETURNS.usEquities[i2001];
+  const r2002 = CITED_RETURNS.usEquities[i2002];
+  const expectedCumulative = (1 + r2000) * (1 + r2001) * (1 + r2002) - 1;
+  approximately(dotcom.portfolio.cumulativeReturn, expectedCumulative, 1e-12);
+  approximately(dotcom.portfolio.worstYear, Math.min(r2000, r2001, r2002), 1e-12);
+});
+
+test('regimeStressTest equal-weight benchmark is invariant to the user portfolio', () => {
+  const aggressive = regimeStressTest([1, 0, 0, 0, 0, 0]);
+  const cautious = regimeStressTest([0, 0, 0, 1, 0, 0]);
+  for (let index = 0; index < aggressive.regimes.length; index += 1) {
+    assert.deepEqual(aggressive.regimes[index].benchmark, cautious.regimes[index].benchmark);
+  }
+});
+
+test('regimeStressTest 2022 shows both stocks and bonds negative for an all-stock portfolio', () => {
+  const result = regimeStressTest([1, 0, 0, 0, 0, 0]);
+  const rateHike = result.regimes.find((regime) => regime.id === 'rate-hike');
+  assert.ok(rateHike, 'rate-hike regime present');
+  const index2022 = CITED_YEARS.indexOf(2022);
+  approximately(rateHike.portfolio.cumulativeReturn, CITED_RETURNS.usEquities[index2022], 1e-12);
+  assert.ok(rateHike.portfolio.cumulativeReturn < 0, 'US equities were negative in 2022');
+});
+
+test('regimeStressTest COVID 2020 window uses the real cited 2020 return', () => {
+  const result = regimeStressTest([1, 0, 0, 0, 0, 0]);
+  const covid = result.regimes.find((regime) => regime.id === 'covid');
+  assert.ok(covid, 'covid regime present');
+  const index2020 = CITED_YEARS.indexOf(2020);
+  approximately(covid.portfolio.cumulativeReturn, CITED_RETURNS.usEquities[index2020], 1e-12);
+});
+
+test('regimeStressTest default portfolio produces deterministic output across calls', () => {
+  const weights = [0.32, 0.16, 0.24, 0.10, 0.08, 0.10];
+  const first = regimeStressTest(weights);
+  const second = regimeStressTest(weights);
+  assert.deepEqual(first, second);
+});
+
+// --- v8: Zero-Backend Shareable Portfolio Link ---
+
+test('encodeWeightsToHash produces a parseable hash with all six asset IDs', () => {
+  const hash = encodeWeightsToHash([0.32, 0.16, 0.24, 0.10, 0.08, 0.10]);
+  assert.ok(hash.startsWith('#weights='), 'hash starts with #weights=');
+  for (const asset of ASSET_CLASSES) {
+    assert.ok(hash.includes(`${asset.id}:`), `hash includes ${asset.id}`);
+  }
+});
+
+test('encodeWeightsToHash then decodeWeightsFromHash round-trips to the same normalized weights', () => {
+  const original = [0.32, 0.16, 0.24, 0.10, 0.08, 0.10];
+  const hash = encodeWeightsToHash(original);
+  const decoded = decodeWeightsFromHash(hash);
+  assert.ok(decoded !== null, 'decoded is not null');
+  const normalized = normalizeWeights(decoded);
+  const expected = normalizeWeights(original);
+  for (let index = 0; index < expected.length; index += 1) {
+    approximately(normalized[index], expected[index], 1e-6);
+  }
+});
+
+test('encodeWeightsToHash round-trips the default allocation object form', () => {
+  const original = {
+    usEquities: 32,
+    internationalEquities: 16,
+    treasuryBonds: 24,
+    treasuryBills: 10,
+    gold: 8,
+    realEstateReits: 10,
+  };
+  const hash = encodeWeightsToHash(original);
+  const decoded = decodeWeightsFromHash(hash);
+  assert.ok(decoded !== null);
+  approximately(decoded.usEquities, 32, 0.01);
+  approximately(decoded.internationalEquities, 16, 0.01);
+  approximately(decoded.treasuryBonds, 24, 0.01);
+  approximately(decoded.treasuryBills, 10, 0.01);
+  approximately(decoded.gold, 8, 0.01);
+  approximately(decoded.realEstateReits, 10, 0.01);
+});
+
+test('decodeWeightsFromHash rejects a hash with no weights parameter', () => {
+  assert.equal(decodeWeightsFromHash('#foo=bar'), null);
+  assert.equal(decodeWeightsFromHash('#'), null);
+  assert.equal(decodeWeightsFromHash(''), null);
+  assert.equal(decodeWeightsFromHash('weights='), null);
+});
+
+test('decodeWeightsFromHash rejects unknown asset IDs (strict key whitelist)', () => {
+  const hash = '#weights=usEquities:32,internationalEquities:16,treasuryBonds:24,treasuryBills:10,gold:8,bitcoin:10';
+  assert.equal(decodeWeightsFromHash(hash), null);
+});
+
+test('decodeWeightsFromHash rejects wrong entry count', () => {
+  const tooFew = '#weights=usEquities:50,treasuryBills:50';
+  const tooMany = '#weights=usEquities:20,internationalEquities:20,treasuryBonds:20,treasuryBills:20,gold:10,realEstateReits:10,extra:0';
+  assert.equal(decodeWeightsFromHash(tooFew), null);
+  assert.equal(decodeWeightsFromHash(tooMany), null);
+});
+
+test('decodeWeightsFromHash rejects duplicate keys', () => {
+  const hash = '#weights=usEquities:32,usEquities:16,treasuryBonds:24,treasuryBills:10,gold:8,realEstateReits:10';
+  assert.equal(decodeWeightsFromHash(hash), null);
+});
+
+test('decodeWeightsFromHash rejects negative values', () => {
+  const hash = '#weights=usEquities:-32,internationalEquities:16,treasuryBonds:24,treasuryBills:10,gold:8,realEstateReits:74';
+  assert.equal(decodeWeightsFromHash(hash), null);
+});
+
+test('decodeWeightsFromHash rejects non-numeric values', () => {
+  const hash = '#weights=usEquities:abc,internationalEquities:16,treasuryBonds:24,treasuryBills:10,gold:8,realEstateReits:10';
+  assert.equal(decodeWeightsFromHash(hash), null);
+});
+
+test('decodeWeightsFromHash rejects NaN and Infinity values', () => {
+  const nanHash = '#weights=usEquities:NaN,internationalEquities:16,treasuryBonds:24,treasuryBills:10,gold:8,realEstateReits:10';
+  const infHash = '#weights=usEquities:Infinity,internationalEquities:16,treasuryBonds:24,treasuryBills:10,gold:8,realEstateReits:10';
+  assert.equal(decodeWeightsFromHash(nanHash), null);
+  assert.equal(decodeWeightsFromHash(infHash), null);
+});
+
+test('decodeWeightsFromHash rejects an all-zero portfolio', () => {
+  const hash = '#weights=usEquities:0,internationalEquities:0,treasuryBonds:0,treasuryBills:0,gold:0,realEstateReits:0';
+  assert.equal(decodeWeightsFromHash(hash), null);
+});
+
+test('decodeWeightsFromHash rejects non-string input', () => {
+  assert.equal(decodeWeightsFromHash(null), null);
+  assert.equal(decodeWeightsFromHash(undefined), null);
+  assert.equal(decodeWeightsFromHash(42), null);
+  assert.equal(decodeWeightsFromHash({}), null);
+});
+
+test('decodeWeightsFromHash rejects entries missing a value separator', () => {
+  const hash = '#weights=usEquities,internationalEquities:16,treasuryBonds:24,treasuryBills:10,gold:8,realEstateReits:10';
+  assert.equal(decodeWeightsFromHash(hash), null);
+});
+
+test('decodeWeightsFromHash accepts hash with or without leading #', () => {
+  const withHash = '#weights=usEquities:32,internationalEquities:16,treasuryBonds:24,treasuryBills:10,gold:8,realEstateReits:10';
+  const withoutHash = 'weights=usEquities:32,internationalEquities:16,treasuryBonds:24,treasuryBills:10,gold:8,realEstateReits:10';
+  const a = decodeWeightsFromHash(withHash);
+  const b = decodeWeightsFromHash(withoutHash);
+  assert.ok(a !== null);
+  assert.ok(b !== null);
+  assert.deepEqual(a, b);
+});
+
+test('decodeWeightsFromHash normalizes non-100 sums through normalizeWeights downstream', () => {
+  // Values sum to 200, not 100. The decoder returns raw values; normalizeWeights handles scaling.
+  const hash = '#weights=usEquities:64,internationalEquities:32,treasuryBonds:48,treasuryBills:20,gold:16,realEstateReits:20';
+  const decoded = decodeWeightsFromHash(hash);
+  assert.ok(decoded !== null);
+  const normalized = normalizeWeights(decoded);
+  approximately(normalized.reduce((sum, value) => sum + value, 0), 1, 1e-12);
+  approximately(normalized[0], 0.32, 1e-12);
+});
+
+test('encodeWeightsToHash emits values rounded to two decimal places', () => {
+  const hash = encodeWeightsToHash([1 / 3, 1 / 3, 1 / 3, 0, 0, 0]);
+  const decoded = decodeWeightsFromHash(hash);
+  assert.ok(decoded !== null);
+  // Each value is 33.33 after rounding.
+  approximately(decoded.usEquities, 33.33, 0.001);
 });

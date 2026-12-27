@@ -48,9 +48,13 @@ QuantScout is a fully offline static web app that runs every calculation locally
 
 7. Held-Out History Test: Your allocation against a 60/40 portfolio and a small ridge regression model on 1992 to 2025 returns, reported gross and net of a proportional transaction cost of 10 bps per one-way rebalance turnover. Zero lookahead is mutation-tested.
 
-8. Explainable Decision Assistant: Transparent concentration, risk-capacity, recurring-fee, short-horizon, and emergency-fund rules with evidence and plain-English explanations.
+8. Historical Regime Stress Test: Six crisis windows (1973-1974 oil crisis, 1987 Black Monday, 2000-2002 dot-com crash, 2008 GFC, 2020 COVID shock, 2022 rate-hike drawdown) replayed from the cited 1928-2025 return series. Shows cumulative return, peak-to-trough max drawdown, and worst single year for your portfolio against an equal-weight benchmark. Updates live as weights change. Zero fabricated numbers.
 
-9. Interactive Dashboard: Auto-normalizing allocation sliders, four student/starter presets, SVG efficient-frontier and Monte Carlo fan charts, fee comparison, keyboard-accessible controls, and JSON/Markdown/CSV report export with OWASP formula-injection safety.
+9. Shareable Portfolio Link: One-click copy encodes current weights into a validated URL hash with strict key whitelisting, sum-to-100% normalization, and graceful malformed-hash dismissal. Zero backend required.
+
+10. Explainable Decision Assistant: Transparent concentration, risk-capacity, recurring-fee, short-horizon, and emergency-fund rules with evidence and plain-English explanations.
+
+11. Interactive Dashboard: Auto-normalizing allocation sliders, four student/starter presets, SVG efficient-frontier and Monte Carlo fan charts, fee comparison, keyboard-accessible controls, and JSON/Markdown/CSV report export with OWASP formula-injection safety.
 
 ### Technical Highlights
 
@@ -58,13 +62,13 @@ QuantScout is a fully offline static web app that runs every calculation locally
 - Fully deterministic engine using seeded pseudo-random number generation (mulberry32, Box-Muller, Cholesky correlation).
 - Hand-built interactive SVG charts (efficient frontier, Monte Carlo fan, backtest growth).
 - Light and dark theme with responsive layout at 390px and 1280px, WCAG AA text contrast and 1.4.11 border contrast verified.
-- Service worker enables full offline functionality after first visit (quantscout-offline-v7 cache, scoped cache reads via caches.open, ignoreSearch query-string handling, waitUntil-guarded cache writes and skipWaiting/clients.claim lifecycle calls, navigation-only offline fallback).
-- 165 unit tests, all passing.
+- Service worker enables full offline functionality after first visit (quantscout-offline-v8 cache, scoped cache reads via caches.open, ignoreSearch query-string handling, waitUntil-guarded cache writes and skipWaiting/clients.claim lifecycle calls, navigation-only offline fallback).
+- 190 unit tests, all passing.
 - Automated check script validates syntax, zero em/en dashes, zero absolute home paths, zero external URLs, and DOM ID parity.
 
 ### Verification
 
-- Test count: 165 tests, 165 passed, 0 failed.
+- Test count: 190 tests, 190 passed, 0 failed.
 - Check count: 4 checks passed, 0 errors, 0 warnings.
 - All JavaScript files pass syntax validation.
 - Zero external runtime URLs confirmed by automated scan.
@@ -87,6 +91,19 @@ For the default Balanced Builder allocation (32% US Eq, 16% Intl Eq, 24% Bonds, 
 - 95% Monte Carlo CVaR (Expected Shortfall): 21.5%
 
 CVaR exceeds VaR at every confidence level and across every method, as required by the mathematics of expected shortfall.
+
+### Verified Historical Regime Stress-Test Numbers
+
+For the default Balanced Builder allocation across six historical crisis windows (cited 1928-2025 series, international equities and REITs mapped to S&P 500):
+
+| Regime | Your return | Your max DD | Equal-wt return | Equal-wt max DD | vs Equal-wt |
+|---|---:|---:|---:|---:|---:|
+| 1973-1974 Oil Crisis | -9.3% | 9.3% | 6.5% | 0.3% | -15.8% |
+| 1987 Black Monday | 4.7% | 0.0% | 7.2% | 0.0% | -2.4% |
+| 2000-2002 Dot-Com Crash | -12.6% | 12.6% | -9.6% | 9.6% | -3.1% |
+| 2008 Global Financial Crisis | -15.9% | 15.9% | -14.0% | 14.0% | -1.9% |
+| 2020 COVID-19 Shock | 15.1% | 0.0% | 15.0% | 0.0% | +0.2% |
+| 2022 Rate-Hike Drawdown | -14.5% | 14.5% | -11.6% | 11.6% | -2.9% |
 
 ### AI-Assisted Development Disclosure
 

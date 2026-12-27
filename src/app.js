@@ -12,7 +12,9 @@ import {
   citedReturnSummary,
   conditionalValueAtRisk,
   createMonteCarloSimulation,
+  decodeWeightsFromHash,
   efficientFrontier,
+  encodeWeightsToHash,
   feeDragFromSimulation,
   historicalPortfolioReturns,
   historicalValueAtRisk,
@@ -24,6 +26,7 @@ import {
   portfolioExpectedReturn,
   portfolioVolatility,
   quantile,
+  regimeStressTest,
   runHeldOutBacktest,
   runRidgeWalkForward,
   sharpeRatio,
@@ -164,6 +167,9 @@ const elements = {
   exportJson: document.querySelector('#exportJson'),
   exportMarkdown: document.querySelector('#exportMarkdown'),
   exportCsv: document.querySelector('#exportCsv'),
+  copyLink: document.querySelector('#copyLink'),
+  copyLinkStatus: document.querySelector('#copyLinkStatus'),
+  regimeStressResults: document.querySelector('#regimeStressResults'),
   verdictSharpe: document.querySelector('#verdictSharpe'),
   verdictExpectedReturn: document.querySelector('#verdictExpectedReturn'),
   verdictRealReturn: document.querySelector('#verdictRealReturn'),
@@ -542,8 +548,38 @@ function paintSyncScenario(sync) {
   renderMetrics(sync);
   renderVerdictSync(sync);
   renderDecisionAssistant(sync.decision);
+  renderRegimeStressTest(sync.weights);
   elements.riskToleranceOutput.textContent =
     `${sync.inputs.riskTolerance} / 10 · ${riskToleranceLabel(sync.inputs.riskTolerance)}`;
+}
+
+function copyPortfolioLink() {
+  const hash = encodeWeightsToHash(weightArray());
+  const url = `${window.location.origin}${window.location.pathname}${window.location.search}${hash}`;
+  const done = () => {
+    elements.copyLinkStatus.textContent = 'Copied';
+    window.setTimeout(() => {
+      elements.copyLinkStatus.textContent = '';
+    }, 2000);
+  };
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(url).then(done, () => {
+      elements.copyLinkStatus.textContent = 'Copy failed';
+    });
+  } else {
+    elements.copyLinkStatus.textContent = hash;
+  }
+}
+
+function restoreFromHash() {
+  const decoded = decodeWeightsFromHash(window.location.hash);
+  if (!decoded) return;
+  const normalized = normalizeWeights(decoded);
+  const byId = Object.fromEntries(
+    ASSET_CLASSES.map((asset, index) => [asset.id, normalized[index] * 100]),
+  );
+  state.allocation = byId;
+  state.selectedPreset = null;
 }
 
 function svgPointPath(points, xScale, yScale) {
@@ -806,6 +842,51 @@ function renderBacktest(backtest) {
     <p class="chart-caption">${backtestSummary(backtest)}</p>
     <p class="chart-caption">
       Nominal returns for ${backtest.firstYear} to ${backtest.lastYear}; ${backtest.basis}. Average one-way turnover is ${formatPercent(backtest.quantScout.turnover, 1)} for your allocation, ${formatPercent(backtest.sixtyForty.turnover, 1)} for 60/40 and ${formatPercent(backtest.ridge.turnover, 1)} for the ridge model, and turnover uses only returns realized before each rebalance. The source table has no international stock or REIT series, so the S&amp;P 500 stands in for both. Your allocation is tested as ${formatPercent(mix.usEquities, 0)} stocks, ${formatPercent(mix.treasuryBonds, 0)} Treasury bonds, ${formatPercent(mix.treasuryBills, 0)} T-bills and ${formatPercent(mix.gold, 0)} gold. It was chosen knowing this history, so only the ridge model is a true forecast test.
+    </p>
+  `;
+}
+
+function renderRegimeStressTest(weights) {
+  const stress = regimeStressTest(weights);
+  const rows = stress.regimes.map((regime) => {
+    const delta = regime.portfolio.cumulativeReturn - regime.benchmark.cumulativeReturn;
+    const deltaClass = delta >= 0 ? 'regime-delta-positive' : 'regime-delta-negative';
+    const deltaText = `${delta >= 0 ? '+' : ''}${(delta * 100).toFixed(1)}%`;
+    return `
+      <tr>
+        <th scope="row">
+          <span class="regime-name">${regime.name}</span>
+          <small class="regime-years">${regime.firstYear === regime.lastYear ? regime.firstYear : `${regime.firstYear}-${regime.lastYear}`}</small>
+        </th>
+        <td>${formatPercent(regime.portfolio.cumulativeReturn, 1)}</td>
+        <td>${formatPercent(regime.portfolio.maxDrawdown, 1)}</td>
+        <td>${formatPercent(regime.portfolio.worstYear, 1)}</td>
+        <td>${formatPercent(regime.benchmark.cumulativeReturn, 1)}</td>
+        <td>${formatPercent(regime.benchmark.maxDrawdown, 1)}</td>
+        <td class="${deltaClass}">${deltaText}</td>
+      </tr>
+    `;
+  }).join('');
+
+  elements.regimeStressResults.innerHTML = `
+    <div class="regime-table-wrap" tabindex="0" role="region" aria-label="Historical regime stress-test table">
+      <table class="regime-table">
+        <thead>
+          <tr>
+            <th scope="col">Regime</th>
+            <th scope="col">Your return</th>
+            <th scope="col">Your max DD</th>
+            <th scope="col">Your worst yr</th>
+            <th scope="col">Equal-wt return</th>
+            <th scope="col">Equal-wt max DD</th>
+            <th scope="col">vs Equal-wt</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+    <p class="chart-caption">
+      Each window replays real cited annual returns from the bundled 1928-2025 series. Your six-asset mix is mapped onto the four cited series (international equities and REITs use the S&P 500). The equal-weight benchmark splits 25% across each cited series. Max DD is the worst peak-to-trough decline inside the window. Past crises do not predict future ones.
     </p>
   `;
 }
@@ -1176,6 +1257,8 @@ function initializeEvents() {
       'text/csv',
     );
   });
+
+  elements.copyLink.addEventListener('click', copyPortfolioLink);
 }
 
 function registerServiceWorker() {
@@ -1192,6 +1275,7 @@ buildPresetButtons();
 buildAllocationControls();
 renderAssumptionNote();
 initializeTheme();
+restoreFromHash();
 initializeEvents();
 registerServiceWorker();
 render();
