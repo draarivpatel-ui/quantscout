@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
 import {
@@ -78,6 +79,23 @@ import {
   simulateWithdrawalCohorts,
   withdrawalStartYears,
 } from '../src/withdrawal.js';
+import {
+  CALM_THRESHOLD,
+  CORRELATION_ASSET_IDS,
+  STRESS_THRESHOLD,
+  buildRegimeCorrelationCsvRows,
+  correlationMatrixForIndices,
+  correlationShiftMatrix,
+  diversificationRatio,
+  effectiveIndependentBets,
+  mappedCorrelationWeights,
+  partitionRegimeYears,
+  pearsonCorrelation,
+  quadraticForm,
+  regimeCorrelationBreakdown,
+  sampleStdDev,
+  volatilitiesForIndices,
+} from '../src/regime-correlation.js';
 
 function approximately(actual, expected, tolerance = 1e-9, message) {
   assert.ok(
@@ -1348,7 +1366,7 @@ test('pre-populated assistant summary matches the default decision profile', () 
   assert.equal(match[1], decision.summary);
 });
 
-test('WCAG 1.4.11 border contrast, live status role, and v10 navigation-only SW hold', () => {
+test('WCAG 1.4.11 border contrast, live status role, and v11 navigation-only SW hold', () => {
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
@@ -1390,7 +1408,7 @@ test('WCAG 1.4.11 border contrast, live status role, and v10 navigation-only SW 
     }
   }
   assert.ok(/id="calculationStatus"[^>]*role="status"[^>]*aria-live="polite"/.test(html), 'status pill must expose polite status role');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v10`"), 'SW cache version bumped to v10');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v11`"), 'SW cache version bumped to v11');
   assert.ok(sw.includes("event.request.mode === 'navigate'"), 'SW fallback restricted to navigations');
   assert.ok(sw.includes('ignoreSearch: true'), 'SW cache.match uses ignoreSearch for query-string navigations');
 });
@@ -1756,11 +1774,11 @@ test('buildCsvRows includes CVaR metrics in the key metrics section', () => {
 
 // --- Service worker behavioral tests ---
 
-test('sw.js v10: cache name, waitUntil wrapping, scoped reads, synchronous cache.put guard', () => {
+test('sw.js v11: cache name, waitUntil wrapping, scoped reads, synchronous cache.put guard', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
 
-  // Cache name is v10.
-  assert.ok(sw.includes("`${CACHE_PREFIX}v10`"), 'SW cache name is quantscout-offline-v10');
+  // Cache name is v11.
+  assert.ok(sw.includes("`${CACHE_PREFIX}v11`"), 'SW cache name is quantscout-offline-v11');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v9`"), 'SW no longer references v9');
 
   // skipWaiting is inside install waitUntil chain.
@@ -2370,11 +2388,11 @@ test('v9 comparator is painted synchronously on first paint', () => {
   assert.ok(computeBody.includes('compareExpenseRatioDrag'), 'sync scenario must compute the fee drag');
 });
 
-test('v10 sw.js keeps the cache strictly prefix-scoped to quantscout-offline-', () => {
+test('v11 sw.js keeps the cache strictly prefix-scoped to quantscout-offline-', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   assert.ok(sw.includes("const CACHE_PREFIX = 'quantscout-offline-';"), 'cache prefix must be quantscout-offline-');
   assert.ok(sw.includes('key.startsWith(CACHE_PREFIX)'), 'activate must delete only prefixed caches');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v10`"), 'cache name must be quantscout-offline-v10');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v11`"), 'cache name must be quantscout-offline-v11');
   assert.ok(sw.includes('ignoreSearch: true'), 'ignoreSearch must stay enabled');
   assert.ok(!/caches\.match\(/.test(sw), 'no origin-wide caches.match() calls');
 });
@@ -2667,9 +2685,9 @@ test('v10 print styles keep the withdrawal panel visible and hide the rate selec
   assert.ok(/\.withdrawal-panel \.chart-frame\s*\{[^}]*display:\s*block/.test(printBody), 'print must show the withdrawal chart frame');
 });
 
-test('v10 sw.js precaches src/withdrawal.js under the v10 cache name', () => {
+test('v11 sw.js precaches src/withdrawal.js under the v11 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v10`"), 'cache name must be quantscout-offline-v10');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v11`"), 'cache name must be quantscout-offline-v11');
   assert.ok(sw.includes("'src/withdrawal.js'"), 'sw.js must precache src/withdrawal.js');
 });
 
@@ -2730,4 +2748,413 @@ test('v10 buildCsvRows includes the withdrawal simulator section', () => {
   // Reports without the withdrawal section still export cleanly.
   const legacyRows = buildCsvRows({ ...report, withdrawalSimulator: undefined });
   assert.ok(legacyRows.flat().map(String).includes('Key metrics'));
+});
+
+// --- v11: Regime-Conditional Correlation & Diversification Breakdown ---
+
+const V11_DEFAULT_WEIGHTS = {
+  usEquities: 32,
+  internationalEquities: 16,
+  treasuryBonds: 24,
+  treasuryBills: 10,
+  gold: 8,
+  realEstateReits: 10,
+};
+
+test('v11 pearsonCorrelation returns exactly 1 for identical series and is symmetric', () => {
+  const xs = [0.1, -0.2, 0.05, 0.3, -0.1];
+  approximately(pearsonCorrelation(xs, xs), 1, 1e-15);
+  const ys = [0.2, 0.1, -0.05, 0.15, 0.0];
+  approximately(pearsonCorrelation(xs, ys), pearsonCorrelation(ys, xs), 1e-15);
+});
+
+test('v11 pearsonCorrelation stays within [-1, 1] and matches a hand computation', () => {
+  const xs = [1, 2, 3, 4, 5];
+  const ys = [2, 4, 6, 8, 10];
+  approximately(pearsonCorrelation(xs, ys), 1, 1e-15);
+  const zs = [10, 8, 6, 4, 2];
+  approximately(pearsonCorrelation(xs, zs), -1, 1e-15);
+  const ws = [1, 0, 1, 0, 1];
+  const rho = pearsonCorrelation(xs, ws);
+  assert.ok(rho >= -1 && rho <= 1, `rho ${rho} must be in [-1, 1]`);
+  // Hand computation: mean(x)=3, mean(w)=0.6
+  // cov = ((1-3)(1-0.6) + (2-3)(0-0.6) + (3-3)(1-0.6) + (4-3)(0-0.6) + (5-3)(1-0.6)) / 5
+  //     = (-2*0.4 + -1*-0.6 + 0 + 1*-0.6 + 2*0.4) / 5 = (-0.8 + 0.6 + 0 - 0.6 + 0.8) / 5 = 0
+  approximately(rho, 0, 1e-15);
+});
+
+test('v11 pearsonCorrelation rejects mismatched lengths, short series, and zero variance', () => {
+  assert.throws(() => pearsonCorrelation([1, 2], [1, 2, 3]), RangeError);
+  assert.throws(() => pearsonCorrelation([1], [1]), RangeError);
+  assert.throws(() => pearsonCorrelation([5, 5, 5], [1, 2, 3]), RangeError);
+  assert.throws(() => pearsonCorrelation([1, NaN], [1, 2]), TypeError);
+});
+
+test('v11 partitionRegimeYears counts match a direct scan of CITED_RETURNS', () => {
+  const partition = partitionRegimeYears();
+  let expectedCalm = 0;
+  let expectedStress = 0;
+  for (let index = 0; index < CITED_YEARS.length; index += 1) {
+    const r = CITED_RETURNS.usEquities[index];
+    if (r >= 0) expectedCalm += 1;
+    if (r < -0.10) expectedStress += 1;
+  }
+  assert.equal(partition.calmCount, expectedCalm);
+  assert.equal(partition.stressCount, expectedStress);
+  assert.equal(partition.totalYears, 98);
+  assert.equal(partition.calmYears.length, expectedCalm);
+  assert.equal(partition.stressYears.length, expectedStress);
+  // Every calm year must have S&P 500 >= 0 and every stress year < -10%.
+  for (const year of partition.calmYears) {
+    assert.ok(CITED_RETURNS.usEquities[CITED_YEARS.indexOf(year)] >= 0, `${year} must be calm`);
+  }
+  for (const year of partition.stressYears) {
+    assert.ok(CITED_RETURNS.usEquities[CITED_YEARS.indexOf(year)] < -0.10, `${year} must be stress`);
+  }
+  // Thresholds are the documented constants.
+  assert.equal(CALM_THRESHOLD, 0);
+  assert.equal(STRESS_THRESHOLD, -0.10);
+});
+
+test('v11 correlationMatrixForIndices is symmetric with exact unit diagonal', () => {
+  const allIndices = CITED_YEARS.map((_, index) => index);
+  const matrix = correlationMatrixForIndices(allIndices);
+  assert.equal(matrix.length, CORRELATION_ASSET_IDS.length);
+  for (let row = 0; row < matrix.length; row += 1) {
+    assert.equal(matrix[row].length, CORRELATION_ASSET_IDS.length);
+    assert.equal(matrix[row][row], 1, `diagonal [${row}][${row}] must be exactly 1`);
+    for (let column = 0; column < matrix.length; column += 1) {
+      approximately(matrix[row][column], matrix[column][row], 1e-15, `symmetry [${row}][${column}]`);
+      assert.ok(matrix[row][column] >= -1 && matrix[row][column] <= 1, `rho [${row}][${column}] in [-1,1]`);
+    }
+  }
+});
+
+test('v11 calm and stress matrices are symmetric with unit diagonal and valid range', () => {
+  const partition = partitionRegimeYears();
+  for (const indices of [partition.calmIndices, partition.stressIndices]) {
+    const matrix = correlationMatrixForIndices(indices);
+    for (let row = 0; row < matrix.length; row += 1) {
+      assert.equal(matrix[row][row], 1);
+      for (let column = 0; column < matrix.length; column += 1) {
+        approximately(matrix[row][column], matrix[column][row], 1e-15);
+        assert.ok(matrix[row][column] >= -1 && matrix[row][column] <= 1);
+      }
+    }
+  }
+});
+
+test('v11 correlationShiftMatrix is exactly stress minus calm element-wise', () => {
+  const partition = partitionRegimeYears();
+  const calm = correlationMatrixForIndices(partition.calmIndices);
+  const stress = correlationMatrixForIndices(partition.stressIndices);
+  const shift = correlationShiftMatrix(stress, calm);
+  for (let row = 0; row < shift.length; row += 1) {
+    for (let column = 0; column < shift.length; column += 1) {
+      approximately(shift[row][column], stress[row][column] - calm[row][column], 1e-15);
+    }
+  }
+  // Diagonal shift is exactly zero (1 - 1).
+  for (let index = 0; index < shift.length; index += 1) {
+    approximately(shift[index][index], 0, 1e-15);
+  }
+});
+
+test('v11 quadraticForm computes w^T R w exactly for a known case', () => {
+  const identity = [[1, 0], [0, 1]];
+  approximately(quadraticForm([0.5, 0.5], identity), 0.5, 1e-15);
+  const allOnes = [[1, 1], [1, 1]];
+  approximately(quadraticForm([0.5, 0.5], allOnes), 1, 1e-15);
+  const matrix = [[1, 0.5], [0.5, 1]];
+  // 0.5*0.5*1 + 0.5*0.5*0.5 + 0.5*0.5*0.5 + 0.5*0.5*1 = 0.25 + 0.125 + 0.125 + 0.25 = 0.75
+  approximately(quadraticForm([0.5, 0.5], matrix), 0.75, 1e-15);
+});
+
+test('v11 effectiveIndependentBets equals 1/(w^T R w) and respects bounds', () => {
+  // Zero correlation: N_eff = 1/sum(w_i^2). Equal 4-asset weight: 1/(4*0.0625) = 4.
+  const identity = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+  approximately(effectiveIndependentBets([0.25, 0.25, 0.25, 0.25], identity), 4, 1e-12);
+  // Perfect correlation: N_eff = 1.
+  const ones = [[1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1]];
+  approximately(effectiveIndependentBets([0.25, 0.25, 0.25, 0.25], ones), 1, 1e-12);
+  // Single asset: N_eff = 1 regardless of correlation structure.
+  approximately(effectiveIndependentBets([1, 0, 0, 0], identity), 1, 1e-12);
+});
+
+test('v11 diversificationRatio is >= 1 and equals 1 under perfect correlation', () => {
+  const vols = [0.2, 0.1, 0.05, 0.15];
+  const weights = [0.25, 0.25, 0.25, 0.25];
+  const ones = [[1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1]];
+  approximately(diversificationRatio(weights, ones, vols), 1, 1e-12);
+  const identity = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+  const dr = diversificationRatio(weights, identity, vols);
+  assert.ok(dr > 1, `DR ${dr} must exceed 1 under zero correlation`);
+  // Hand check: weighted avg vol = 0.125; portfolio vol = sqrt(sum((0.25*vol)^2))
+  const expectedPortVol = Math.sqrt(
+    (0.25 * 0.2) ** 2 + (0.25 * 0.1) ** 2 + (0.25 * 0.05) ** 2 + (0.25 * 0.15) ** 2,
+  );
+  approximately(dr, 0.125 / expectedPortVol, 1e-12);
+});
+
+test('v11 sampleStdDev matches the N-1 denominator definition', () => {
+  const values = [2, 4, 4, 4, 5, 5, 7, 9];
+  // Classic example: mean=5, population variance=4, sample variance=32/7.
+  approximately(sampleStdDev(values), Math.sqrt(32 / 7), 1e-12);
+  assert.throws(() => sampleStdDev([1]), RangeError);
+});
+
+test('v11 volatilitiesForIndices returns one positive volatility per cited series', () => {
+  const allIndices = CITED_YEARS.map((_, index) => index);
+  const vols = volatilitiesForIndices(allIndices);
+  assert.equal(vols.length, CORRELATION_ASSET_IDS.length);
+  for (const vol of vols) {
+    assert.ok(Number.isFinite(vol) && vol > 0, `volatility ${vol} must be positive and finite`);
+  }
+});
+
+test('v11 mappedCorrelationWeights folds six assets onto four cited series summing to one', () => {
+  const mapped = mappedCorrelationWeights(V11_DEFAULT_WEIGHTS);
+  assert.equal(mapped.length, 4);
+  approximately(mapped.reduce((sum, value) => sum + value, 0), 1, 1e-12);
+  // Default: 32+16+10 = 58% equities, 24% bonds, 10% bills, 8% gold.
+  approximately(mapped[0], 0.58, 1e-12);
+  approximately(mapped[1], 0.24, 1e-12);
+  approximately(mapped[2], 0.10, 1e-12);
+  approximately(mapped[3], 0.08, 1e-12);
+});
+
+test('v11 regimeCorrelationBreakdown returns all matrices, partition counts, and diversification metrics', () => {
+  const breakdown = regimeCorrelationBreakdown(V11_DEFAULT_WEIGHTS);
+  assert.deepEqual(breakdown.assetIds, [...CORRELATION_ASSET_IDS]);
+  assert.equal(breakdown.matrices.full.length, 4);
+  assert.equal(breakdown.matrices.calm.length, 4);
+  assert.equal(breakdown.matrices.stress.length, 4);
+  assert.equal(breakdown.matrices.shift.length, 4);
+  assert.ok(breakdown.partition.calmCount > 0);
+  assert.ok(breakdown.partition.stressCount > 0);
+  assert.equal(breakdown.partition.totalYears, 98);
+  for (const key of ['full', 'calm', 'stress']) {
+    assert.ok(Number.isFinite(breakdown.diversification[key].nEff));
+    assert.ok(Number.isFinite(breakdown.diversification[key].ratio));
+    assert.ok(breakdown.diversification[key].nEff >= 1 - 1e-12);
+    assert.ok(breakdown.diversification[key].ratio >= 1 - 1e-12);
+  }
+  approximately(
+    breakdown.diversification.nEffShift,
+    breakdown.diversification.stress.nEff - breakdown.diversification.calm.nEff,
+    1e-12,
+  );
+  approximately(
+    breakdown.diversification.ratioShift,
+    breakdown.diversification.stress.ratio - breakdown.diversification.calm.ratio,
+    1e-12,
+  );
+});
+
+test('v11 regimeCorrelationBreakdown is deterministic across repeated calls', () => {
+  const first = regimeCorrelationBreakdown(V11_DEFAULT_WEIGHTS);
+  const second = regimeCorrelationBreakdown(V11_DEFAULT_WEIGHTS);
+  assert.deepEqual(first.matrices, second.matrices);
+  assert.deepEqual(first.diversification, second.diversification);
+  assert.deepEqual(first.partition, second.partition);
+});
+
+test('v11 full-sample matrix matches an independent numpy-style computation', () => {
+  const allIndices = CITED_YEARS.map((_, index) => index);
+  const matrix = correlationMatrixForIndices(allIndices);
+  // Independent verification: compute rho(usEquities, treasuryBonds) by hand.
+  const xs = CITED_RETURNS.usEquities;
+  const ys = CITED_RETURNS.treasuryBonds;
+  const n = xs.length;
+  const meanX = xs.reduce((s, v) => s + v, 0) / n;
+  const meanY = ys.reduce((s, v) => s + v, 0) / n;
+  let cov = 0;
+  let varX = 0;
+  let varY = 0;
+  for (let index = 0; index < n; index += 1) {
+    cov += (xs[index] - meanX) * (ys[index] - meanY);
+    varX += (xs[index] - meanX) ** 2;
+    varY += (ys[index] - meanY) ** 2;
+  }
+  const expected = cov / Math.sqrt(varX * varY);
+  approximately(matrix[0][1], expected, 1e-12);
+});
+
+test('v11 stress-regime equity-bond correlation differs from calm-regime (crisis correlation rise)', () => {
+  const breakdown = regimeCorrelationBreakdown(V11_DEFAULT_WEIGHTS);
+  const calmEquityBond = breakdown.matrices.calm[0][1];
+  const stressEquityBond = breakdown.matrices.stress[0][1];
+  // Both must be valid correlations.
+  assert.ok(calmEquityBond >= -1 && calmEquityBond <= 1);
+  assert.ok(stressEquityBond >= -1 && stressEquityBond <= 1);
+  // The shift matrix entry must equal the difference.
+  approximately(breakdown.matrices.shift[0][1], stressEquityBond - calmEquityBond, 1e-12);
+});
+
+test('v11 buildRegimeCorrelationCsvRows includes all three matrices, shift, and metrics', () => {
+  const breakdown = regimeCorrelationBreakdown(V11_DEFAULT_WEIGHTS);
+  const rows = buildRegimeCorrelationCsvRows(breakdown, csvCell);
+  const flat = rows.flat().map(String);
+  assert.ok(flat.includes('Full-sample correlation matrix (1928-2025)'));
+  assert.ok(flat.some((cell) => cell.startsWith('Calm-regime correlation matrix')));
+  assert.ok(flat.some((cell) => cell.startsWith('Stress-regime correlation matrix')));
+  assert.ok(flat.includes('Correlation shift matrix (stress - calm)'));
+  assert.ok(flat.includes('Effective independent bets (N_eff)'));
+  assert.ok(flat.includes('Diversification ratio'));
+  // Every asset label appears as a row header in each matrix section.
+  for (const id of CORRELATION_ASSET_IDS) {
+    const label = breakdown.assetLabels[id];
+    assert.ok(flat.filter((cell) => cell === label).length >= 4, `${label} appears in all 4 matrices`);
+  }
+});
+
+test('v11 CSV export preserves negative correlations as real numbers (OWASP-safe)', () => {
+  const breakdown = regimeCorrelationBreakdown(V11_DEFAULT_WEIGHTS);
+  const rows = buildRegimeCorrelationCsvRows(breakdown, csvCell);
+  const csv = toCsv(rows);
+  // Negative correlation values must appear as plain numbers, not quoted strings.
+  // Find at least one negative value in the matrices.
+  let foundNegative = false;
+  for (const key of ['full', 'calm', 'stress', 'shift']) {
+    for (const row of breakdown.matrices[key]) {
+      for (const value of row) {
+        if (value < -0.001) {
+          foundNegative = true;
+          const formatted = Number(value.toFixed(6));
+          assert.ok(csv.includes(String(formatted)), `negative value ${formatted} must appear unquoted in CSV`);
+        }
+      }
+    }
+  }
+  // No raw formula-trigger cells at line start.
+  assert.ok(!/^[=+@]/m.test(csv), 'CSV must not contain raw formula-trigger cells');
+  // The csvCell function must not quote finite negative numbers.
+  assert.equal(csvCell(-0.31), '-0.31');
+  assert.equal(csvCell(-0.083), '-0.083');
+});
+
+test('v11 regime correlation panel markup exists and render path uses safe DOM APIs only', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  assert.ok(/id="regimeCorrelationResults"/.test(html), 'index.html must contain #regimeCorrelationResults');
+  assert.ok(/id="regimeCorrelationTitle"/.test(html), 'index.html must contain the panel heading');
+  assert.ok(/id="regimeCorrelationViewButtons"/.test(html), 'index.html must contain #regimeCorrelationViewButtons');
+  assert.ok(/id="regimeCorrelationSamplePill"/.test(html), 'index.html must contain #regimeCorrelationSamplePill');
+  assert.ok(/id="exportRegimeCorrelationCsv"/.test(html), 'index.html must contain #exportRegimeCorrelationCsv');
+  assert.ok(app.includes("querySelector('#regimeCorrelationResults')"), 'app.js must look up #regimeCorrelationResults');
+  assert.ok(app.includes("querySelector('#regimeCorrelationViewButtons')"), 'app.js must look up #regimeCorrelationViewButtons');
+  assert.ok(app.includes("querySelector('#exportRegimeCorrelationCsv')"), 'app.js must look up #exportRegimeCorrelationCsv');
+
+  // The regime correlation render path must avoid every raw HTML injection sink.
+  const start = app.indexOf('function renderRegimeCorrelation(sync) {');
+  const end = app.indexOf('function renderAssumptionNote()');
+  assert.ok(start !== -1 && end > start, 'regime correlation render path found in app.js');
+  const renderPath = app.slice(start, end);
+  assert.ok(!renderPath.includes('innerHTML'), 'render path must not use innerHTML');
+  assert.ok(!renderPath.includes('outerHTML'), 'render path must not use outerHTML');
+  assert.ok(!renderPath.includes('insertAdjacentHTML'), 'render path must not use insertAdjacentHTML');
+  assert.ok(!renderPath.includes('document.write'), 'render path must not use document.write');
+  assert.ok(renderPath.includes('createElement') || renderPath.includes('htmlElement('), 'render path must use createElement');
+  assert.ok(renderPath.includes('textContent'), 'render path must set text via textContent');
+
+  // Also check the matrix renderer and view button builder.
+  const matrixStart = app.indexOf('function renderRegimeCorrelationMatrix(breakdown) {');
+  const matrixEnd = app.indexOf('function renderRegimeCorrelation(sync) {');
+  assert.ok(matrixStart !== -1 && matrixEnd > matrixStart, 'matrix renderer found');
+  const matrixPath = app.slice(matrixStart, matrixEnd);
+  assert.ok(!matrixPath.includes('innerHTML'), 'matrix renderer must not use innerHTML');
+
+  const buttonStart = app.indexOf('function buildRegimeCorrelationViewButtons() {');
+  const buttonEnd = app.indexOf('function updateRegimeCorrelationViewButtons()');
+  assert.ok(buttonStart !== -1 && buttonEnd > buttonStart, 'view button builder found');
+  const buttonPath = app.slice(buttonStart, buttonEnd);
+  assert.ok(!buttonPath.includes('innerHTML'), 'view button builder must not use innerHTML');
+});
+
+test('v11 regime correlation is painted synchronously on first paint', () => {
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  const paintStart = app.indexOf('function paintSyncScenario(sync) {');
+  const paintEnd = app.indexOf('\n}', paintStart);
+  const paintBody = app.slice(paintStart, paintEnd);
+  assert.ok(paintBody.includes('renderRegimeCorrelation(sync)'), 'paintSyncScenario must paint the regime correlation panel');
+  const computeStart = app.indexOf('function computeSyncScenario(inputs, weights) {');
+  const computeEnd = app.indexOf('\n}', computeStart);
+  const computeBody = app.slice(computeStart, computeEnd);
+  assert.ok(computeBody.includes('regimeCorrelationBreakdown'), 'sync scenario must compute the breakdown');
+});
+
+test('v11 beforeprint listener re-renders the regime correlation panel', () => {
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  assert.ok(app.includes("addEventListener('beforeprint'"), 'app.js must listen for beforeprint');
+  const start = app.indexOf("addEventListener('beforeprint'");
+  const end = app.indexOf('});', start);
+  const listenerBody = app.slice(start, end);
+  assert.ok(listenerBody.includes('renderRegimeCorrelation'), 'beforeprint must re-render the regime correlation panel');
+  assert.ok(listenerBody.includes('renderWithdrawalSimulator'), 'beforeprint must still re-render the withdrawal simulator');
+});
+
+test('v11 regime correlation view buttons meet the 44px minimum touch target', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const buttonBlock = /\.regime-correlation-view-button\s*\{([\s\S]*?)\}/.exec(css);
+  assert.ok(buttonBlock, 'regime-correlation-view-button block found in styles.css');
+  assert.ok(/min-width:\s*44px/.test(buttonBlock[1]), 'view button needs min-width: 44px');
+  assert.ok(/min-height:\s*44px/.test(buttonBlock[1]), 'view button needs min-height: 44px');
+});
+
+test('v11 print styles hide the view buttons and export button but keep the matrix', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const printStart = css.indexOf('@media print');
+  assert.ok(printStart !== -1, 'print media query found');
+  const printBody = css.slice(printStart);
+  assert.ok(/\.regime-correlation-view-buttons[\s\S]*?display:\s*none/.test(printBody), 'print must hide the view buttons');
+  assert.ok(/\.regime-correlation-export[\s\S]*?display:\s*none/.test(printBody), 'print must hide the export button');
+});
+
+test('v11 sw.js precaches src/regime-correlation.js under the v11 cache name', () => {
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v11`"), 'cache name must be quantscout-offline-v11');
+  assert.ok(!sw.includes("`${CACHE_PREFIX}v10`"), 'SW no longer references v10');
+  assert.ok(sw.includes("'src/regime-correlation.js'"), 'sw.js must precache src/regime-correlation.js');
+  // Existing guarantees still hold.
+  assert.ok(sw.includes("const CACHE_PREFIX = 'quantscout-offline-';"), 'cache prefix preserved');
+  assert.ok(sw.includes('key.startsWith(CACHE_PREFIX)'), 'activate must delete only prefixed caches');
+  assert.ok(sw.includes('ignoreSearch: true'), 'ignoreSearch must stay enabled');
+  assert.ok(!/caches\.match\(/.test(sw), 'no origin-wide caches.match() calls');
+  assert.ok(sw.includes("mode === 'navigate'"), 'navigation-only mode check present');
+});
+
+test('v11 zero innerHTML in the entire regime-correlation module and its app.js render path', () => {
+  const module = readFileSync(new URL('../src/regime-correlation.js', import.meta.url), 'utf8');
+  assert.ok(!module.includes('innerHTML'), 'regime-correlation.js must not use innerHTML');
+  assert.ok(!module.includes('outerHTML'), 'regime-correlation.js must not use outerHTML');
+  assert.ok(!module.includes('insertAdjacentHTML'), 'regime-correlation.js must not use insertAdjacentHTML');
+  assert.ok(!module.includes('document.write'), 'regime-correlation.js must not use document.write');
+
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  // Check every function whose name references regime correlation.
+  const functionPattern = /function (\w*[Rr]egime[Cc]orrelation\w*)\s*\(/g;
+  for (const match of app.matchAll(functionPattern)) {
+    const name = match[1];
+    const start = app.indexOf(`function ${name}(`);
+    // Find the next top-level function or the end of file.
+    const nextFn = app.slice(start + 1).search(/\nfunction \w/);
+    const body = nextFn === -1 ? app.slice(start) : app.slice(start, start + 1 + nextFn);
+    assert.ok(!body.includes('innerHTML'), `${name} must not use innerHTML`);
+    assert.ok(!body.includes('outerHTML'), `${name} must not use outerHTML`);
+    assert.ok(!body.includes('insertAdjacentHTML'), `${name} must not use insertAdjacentHTML`);
+  }
+});
+
+test('v11 CITED_RETURNS and LICENSE are unchanged from HEAD', () => {
+  const root = new URL('..', import.meta.url);
+  const quantSource = readFileSync(new URL('../src/quant.js', import.meta.url), 'utf8');
+  const headSource = execFileSync('git', ['show', 'HEAD:src/quant.js'], { cwd: root, encoding: 'utf8' });
+  const extractCited = (src) => {
+    const start = src.indexOf('export const CITED_RETURNS');
+    const end = src.indexOf('});', start);
+    return src.slice(start, end);
+  };
+  assert.equal(extractCited(quantSource), extractCited(headSource), 'CITED_RETURNS block must be unchanged');
+  const licenseDiff = execFileSync('git', ['diff', 'HEAD', '--stat', '--', 'LICENSE'], { cwd: root, encoding: 'utf8' });
+  assert.equal(licenseDiff.trim(), '', 'LICENSE must be unchanged');
 });

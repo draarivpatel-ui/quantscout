@@ -16,6 +16,7 @@ import {
   compareRebalancingPolicies,
   conditionalValueAtRisk,
   createMonteCarloSimulation,
+  csvCell,
   decodeWeightsFromHash,
   efficientFrontier,
   encodeWeightsToHash,
@@ -43,6 +44,10 @@ import {
   compareWithdrawalRates,
   simulateWithdrawalCohorts,
 } from './withdrawal.js';
+import {
+  buildRegimeCorrelationCsvRows,
+  regimeCorrelationBreakdown,
+} from './regime-correlation.js';
 
 const MONTE_CARLO_SEED = 20270110;
 const MONTE_CARLO_PATHS = 1000;
@@ -148,10 +153,14 @@ const PRESETS = [
   },
 ];
 
+const REGIME_CORRELATION_VIEWS = Object.freeze(['calm', 'stress', 'shift']);
+
 const state = {
   allocation: { ...DEFAULT_ALLOCATION },
   selectedPreset: 'balanced-builder',
   withdrawalRate: DEFAULT_WITHDRAWAL_RATE,
+  regimeCorrelationView: 'calm',
+  latestRegimeCorrelation: null,
   renderTimer: null,
   renderController: null,
   renderVersion: 0,
@@ -185,6 +194,10 @@ const elements = {
   withdrawalRateButtons: document.querySelector('#withdrawalRateButtons'),
   withdrawalResults: document.querySelector('#withdrawalResults'),
   withdrawalSurvivalPill: document.querySelector('#withdrawalSurvivalPill'),
+  regimeCorrelationViewButtons: document.querySelector('#regimeCorrelationViewButtons'),
+  regimeCorrelationResults: document.querySelector('#regimeCorrelationResults'),
+  regimeCorrelationSamplePill: document.querySelector('#regimeCorrelationSamplePill'),
+  exportRegimeCorrelationCsv: document.querySelector('#exportRegimeCorrelationCsv'),
   verdictSharpe: document.querySelector('#verdictSharpe'),
   verdictExpectedReturn: document.querySelector('#verdictExpectedReturn'),
   verdictRealReturn: document.querySelector('#verdictRealReturn'),
@@ -498,6 +511,7 @@ function computeSyncScenario(inputs, weights) {
     withdrawalRate: state.withdrawalRate,
   });
   const withdrawalComparison = compareWithdrawalRates(weights);
+  const regimeCorrelation = regimeCorrelationBreakdown(weights);
   return {
     inputs,
     weights,
@@ -514,6 +528,7 @@ function computeSyncScenario(inputs, weights) {
     feeDragProjection,
     withdrawalSimulation,
     withdrawalComparison,
+    regimeCorrelation,
   };
 }
 
@@ -581,6 +596,7 @@ function paintSyncScenario(sync) {
   renderRegimeStressTest(sync.weights);
   renderRebalanceComparator(sync);
   renderWithdrawalSimulator(sync);
+  renderRegimeCorrelation(sync);
   elements.riskToleranceOutput.textContent =
     `${sync.inputs.riskTolerance} / 10 · ${riskToleranceLabel(sync.inputs.riskTolerance)}`;
 }
@@ -1325,6 +1341,257 @@ function renderWithdrawalSimulator(sync) {
   ));
 }
 
+const REGIME_VIEW_LABELS = Object.freeze({
+  calm: 'Calm Years',
+  stress: 'Stress Years (S&P < -10%)',
+  shift: 'Shift Δρ',
+});
+
+/**
+ * Build the three regime-correlation view selector buttons. Each button is
+ * at least 44 by 44 pixels for touch accessibility and uses aria-pressed
+ * for the active state.
+ */
+function buildRegimeCorrelationViewButtons() {
+  const fragment = document.createDocumentFragment();
+  REGIME_CORRELATION_VIEWS.forEach((view) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'regime-correlation-view-button';
+    button.dataset.view = view;
+    button.setAttribute('aria-pressed', String(view === state.regimeCorrelationView));
+    button.textContent = REGIME_VIEW_LABELS[view];
+    button.addEventListener('click', () => {
+      state.regimeCorrelationView = view;
+      updateRegimeCorrelationViewButtons();
+      if (state.latestRegimeCorrelation) {
+        renderRegimeCorrelationMatrix(state.latestRegimeCorrelation);
+      }
+    });
+    fragment.append(button);
+  });
+  elements.regimeCorrelationViewButtons.append(fragment);
+}
+
+function updateRegimeCorrelationViewButtons() {
+  elements.regimeCorrelationViewButtons.querySelectorAll('.regime-correlation-view-button').forEach((button) => {
+    button.setAttribute('aria-pressed', String(button.dataset.view === state.regimeCorrelationView));
+  });
+}
+
+/**
+ * Pick a contrasting text color (near-black or near-white) for a heatmap
+ * cell background so the numeric value always meets WCAG AA 4.5:1 contrast.
+ * The background lightness is computed from the correlation value mapped
+ * through a diverging scale.
+ */
+function heatmapTextColor(backgroundLuminance) {
+  return backgroundLuminance > 0.179 ? '#111a29' : '#f4f7fb';
+}
+
+/**
+ * Relative luminance of an sRGB hex color, per WCAG 2.x.
+ */
+function relativeLuminance(hex) {
+  const value = hex.replace('#', '');
+  const channels = [0, 2, 4].map((offset) => parseInt(value.slice(offset, offset + 2), 16) / 255);
+  const linear = channels.map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+
+/**
+ * Map a correlation value in [-1, 1] to a diverging background hex color.
+ * Negative values shade toward a warm red, positive toward a cool blue,
+ * zero is near-neutral. The exact hue is decorative; every cell also
+ * carries its numeric rho value as text so color is never the sole carrier.
+ */
+function correlationBackgroundColor(value, isShift) {
+  const clamped = Math.max(-1, Math.min(1, value));
+  if (isShift) {
+    // Shift matrix: diverging around zero, red for negative, green for positive.
+    const intensity = Math.abs(clamped);
+    if (clamped < 0) {
+      const r = Math.round(255 - intensity * 55);
+      const g = Math.round(220 - intensity * 160);
+      const b = Math.round(220 - intensity * 160);
+      return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+    }
+    const r = Math.round(220 - intensity * 160);
+    const g = Math.round(255 - intensity * 55);
+    const b = Math.round(220 - intensity * 160);
+    return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+  }
+  // Correlation matrix: diverging around zero, red for negative, blue for positive.
+  const intensity = Math.abs(clamped);
+  if (clamped < 0) {
+    const r = Math.round(255 - intensity * 40);
+    const g = Math.round(225 - intensity * 165);
+    const b = Math.round(225 - intensity * 165);
+    return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+  }
+  const r = Math.round(225 - intensity * 165);
+  const g = Math.round(225 - intensity * 120);
+  const b = Math.round(255 - intensity * 40);
+  return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function formatRho(value) {
+  return value.toFixed(3);
+}
+
+function formatDelta(value) {
+  const sign = value > 0 ? '+' : '';
+  return `${sign}${value.toFixed(3)}`;
+}
+
+/**
+ * Render just the matrix heatmap for the currently active view. Called both
+ * from the full panel render and from view-button clicks.
+ */
+function renderRegimeCorrelationMatrix(breakdown) {
+  const container = elements.regimeCorrelationResults;
+  const existing = container.querySelector('.regime-correlation-matrix-wrap');
+  if (existing) existing.remove();
+
+  const view = state.regimeCorrelationView;
+  const isShift = view === 'shift';
+  const matrix = isShift ? breakdown.matrices.shift
+    : view === 'stress' ? breakdown.matrices.stress
+      : breakdown.matrices.calm;
+  const assetIds = breakdown.assetIds;
+  const assetLabels = breakdown.assetLabels;
+  const size = assetIds.length;
+
+  const wrap = htmlElement('div', 'regime-correlation-matrix-wrap');
+  wrap.setAttribute('tabindex', '0');
+  wrap.setAttribute('role', 'region');
+  wrap.setAttribute('aria-label', `Correlation matrix: ${REGIME_VIEW_LABELS[view]}`);
+
+  const table = htmlElement('table', 'regime-correlation-table');
+  const thead = document.createElement('thead');
+  const headRow = document.createElement('tr');
+  headRow.append(htmlElement('th', 'regime-correlation-corner', ''));
+  assetIds.forEach((id) => {
+    const th = htmlElement('th', 'regime-correlation-col-head', assetLabels[id]);
+    th.scope = 'col';
+    headRow.append(th);
+  });
+  thead.append(headRow);
+  table.append(thead);
+
+  const tbody = document.createElement('tbody');
+  for (let row = 0; row < size; row += 1) {
+    const tr = document.createElement('tr');
+    const rowHead = htmlElement('th', 'regime-correlation-row-head', assetLabels[assetIds[row]]);
+    rowHead.scope = 'row';
+    tr.append(rowHead);
+    for (let column = 0; column < size; column += 1) {
+      const value = matrix[row][column];
+      const td = document.createElement('td');
+      td.className = 'regime-correlation-cell';
+      const bg = correlationBackgroundColor(value, isShift);
+      td.style.backgroundColor = bg;
+      td.style.color = heatmapTextColor(relativeLuminance(bg));
+      const rhoText = htmlElement('span', 'regime-correlation-rho', isShift ? formatDelta(value) : formatRho(value));
+      td.append(rhoText);
+      if (isShift && row !== column) {
+        const badge = htmlElement('span', 'regime-correlation-delta-badge', value > 0 ? 'up' : value < 0 ? 'down' : 'flat');
+        badge.setAttribute('aria-hidden', 'true');
+        td.append(badge);
+      }
+      tr.append(td);
+    }
+    tbody.append(tr);
+  }
+  table.append(tbody);
+  wrap.append(table);
+  container.prepend(wrap);
+}
+
+/**
+ * v11 regime-conditional correlation and diversification breakdown panel.
+ * Built entirely with createElement, createElementNS and textContent rather
+ * than any raw HTML parsing sink. Every number is computed from the bundled
+ * CITED_RETURNS table by regimeCorrelationBreakdown.
+ */
+function renderRegimeCorrelation(sync) {
+  const breakdown = sync.regimeCorrelation;
+  state.latestRegimeCorrelation = breakdown;
+  const container = elements.regimeCorrelationResults;
+  container.replaceChildren();
+
+  const { partition, diversification } = breakdown;
+
+  elements.regimeCorrelationSamplePill.textContent =
+    `Calm N=${partition.calmCount} · Stress N=${partition.stressCount}`;
+
+  // Diversification metric cards.
+  const cardGrid = htmlElement('div', 'regime-correlation-card-grid');
+  const card = (label, value, note) => {
+    const el = htmlElement('div', 'regime-correlation-card');
+    el.append(
+      htmlElement('span', 'regime-correlation-card-label', label),
+      htmlElement('strong', 'regime-correlation-card-value', value),
+      htmlElement('small', 'regime-correlation-card-note', note),
+    );
+    return el;
+  };
+  cardGrid.append(
+    card(
+      'Effective bets (calm)',
+      diversification.calm.nEff.toFixed(2),
+      `N_eff = 1/(w'Rw) across ${partition.calmCount} calm years`,
+    ),
+    card(
+      'Effective bets (stress)',
+      diversification.stress.nEff.toFixed(2),
+      `N_eff across ${partition.stressCount} crisis years (S&P < -10%)`,
+    ),
+    card(
+      'Bets lost in crisis',
+      formatDelta(diversification.nEffShift),
+      'stress N_eff minus calm N_eff; negative means diversification collapsed',
+    ),
+    card(
+      'Diversification ratio shift',
+      formatDelta(diversification.ratioShift),
+      `calm ${diversification.calm.ratio.toFixed(3)} vs stress ${diversification.stress.ratio.toFixed(3)}`,
+    ),
+  );
+  container.append(cardGrid);
+
+  // Matrix heatmap for the active view.
+  renderRegimeCorrelationMatrix(breakdown);
+
+  // Narrative summary.
+  const summary = htmlElement('p', 'regime-correlation-summary');
+  summary.textContent =
+    `Across the cited 1928-2025 annual returns, ${partition.calmCount} years had a non-negative S&P 500 return (calm) and ${partition.stressCount} years had a S&P 500 loss worse than -10% (stress). `
+    + `Your portfolio's effective number of independent bets moves from ${diversification.calm.nEff.toFixed(2)} in calm years to ${diversification.stress.nEff.toFixed(2)} in stress years (${formatDelta(diversification.nEffShift)}). `
+    + `The diversification ratio moves from ${diversification.calm.ratio.toFixed(3)} to ${diversification.stress.ratio.toFixed(3)} (${formatDelta(diversification.ratioShift)}). `
+    + 'Correlations tend to rise in crises, so diversification that looks strong in calm markets can collapse when it is needed most. Past correlations do not predict future ones.';
+  container.append(summary);
+
+  const disclaimer = htmlElement('p', 'regime-correlation-disclaimer');
+  disclaimer.textContent =
+    'Historical analysis only. Every value is computed from the bundled cited 1928-2025 annual return table. The six-asset portfolio is mapped onto the four cited series (international equities and REITs use the S&P 500). This is not financial advice, a recommendation, or a prediction.';
+  container.append(disclaimer);
+}
+
+/**
+ * Export all three correlation matrices plus the shift matrix and the
+ * diversification metrics as an OWASP-safe CSV file.
+ */
+function exportRegimeCorrelationCsv() {
+  if (!state.latestRegimeCorrelation) return;
+  const rows = buildRegimeCorrelationCsvRows(state.latestRegimeCorrelation, csvCell);
+  downloadFile(
+    'quantscout-regime-correlation.csv',
+    toCsv(rows),
+    'text/csv',
+  );
+}
+
 function renderAssumptionNote() {
   const stocks = ASSET_CLASSES.find((asset) => asset.id === 'usEquities');
   const longRun = citedReturnSummary('usEquities');
@@ -1770,11 +2037,14 @@ function initializeEvents() {
 
   elements.copyLink.addEventListener('click', copyPortfolioLink);
 
-  // Re-render the withdrawal simulator before native print (Cmd+P) so the
-  // print memo always reflects the current allocation and withdrawal rate.
+  elements.exportRegimeCorrelationCsv.addEventListener('click', exportRegimeCorrelationCsv);
+
+  // Re-render the withdrawal simulator and regime correlation panel before
+  // native print (Cmd+P) so the print memo always reflects current inputs.
   window.addEventListener('beforeprint', () => {
     const sync = computeSyncScenario(readInputs(), normalizeWeights(weightArray()));
     renderWithdrawalSimulator(sync);
+    renderRegimeCorrelation(sync);
   });
 }
 
@@ -1791,6 +2061,7 @@ function registerServiceWorker() {
 buildPresetButtons();
 buildAllocationControls();
 buildWithdrawalRateButtons();
+buildRegimeCorrelationViewButtons();
 renderAssumptionNote();
 initializeTheme();
 restoreFromHash();

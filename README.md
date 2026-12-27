@@ -22,7 +22,8 @@
 - **Shareable portfolio link:** one-click copy encodes your current weights into a validated URL hash (`#weights=...`) with strict key whitelisting and graceful malformed-hash dismissal. Zero backend required.
 - **Explainable decision assistant:** transparent concentration, risk-capacity, recurring-fee, short-horizon, and emergency-fund rules with evidence and plain-English explanations.
 - **Interactive dashboard:** auto-normalizing allocation sliders, four student/starter presets, SVG efficient-frontier and Monte Carlo fan charts, fee comparison, keyboard-accessible controls, and JSON/Markdown/CSV report export.
-- **Offline-first:** no external scripts, fonts, images, CDNs, APIs, or package dependencies; includes a service worker (cache `quantscout-offline-v9`, scoped cache reads, `waitUntil`-guarded cache writes and lifecycle calls) and web app manifest when served over HTTP(S).
+- **Regime-conditional correlation and diversification breakdown:** full-sample, calm-regime (S&P 500 >= 0%), and stress-regime (S&P 500 < -10%) pairwise Pearson correlation matrices computed directly from the cited 1928-2025 return table, with exact sample sizes, a correlation shift matrix (stress minus calm), and the effective number of independent bets (N_eff = 1/(w'Rw)) plus diversification ratio for your live portfolio in each regime. Three clickable view buttons switch between calm, stress, and shift heatmaps, every cell carries its numeric rho value with WCAG AA contrast in both themes, and an OWASP-safe CSV export covers all three matrices plus the shift matrix and diversification metrics.
+- **Offline-first:** no external scripts, fonts, images, CDNs, APIs, or package dependencies; includes a service worker (cache `quantscout-offline-v11`, scoped cache reads, `waitUntil`-guarded cache writes and lifecycle calls) and web app manifest when served over HTTP(S).
 
 ## Run locally
 
@@ -45,7 +46,7 @@ npm test
 npm run check
 ```
 
-`npm test` runs the suite, which contains 228 tests covering covariance and variance math, portfolio ratios, normal-distribution utilities, parametric and historical VaR, parametric historical and Monte Carlo CVaR (Expected Shortfall) with exact tail-mean arithmetic and CVaR-versus-VaR ordering, maximum drawdown, exact frontier feasibility, seeded Monte Carlo reproducibility, the log-normal moment convention and its sampling-error verification, inflation adjustment, contribution compounding, fee drag in real dollars, cited data, the no-lookahead backtest with proportional transaction costs, first-paint pre-population, decision-assistant rules, WCAG border and brand-mark contrast, mobile touch-target sizes, service-worker cache behavior, CSV formula-injection safety, historical regime stress-test math against the bundled cited series, shareable-link hash encode/decode round-trip with malformed and hostile input rejection, the v9 rebalancing and fee-drag comparator with exact cited compounding, drift bounds, fee monotonicity, and safe-DOM rendering checks, and the v10 sequence-of-returns withdrawal stress simulator with rolling 20-year cohort math, survival-rate monotonicity, worst-cohort identification, safe-DOM SVG construction, native print wiring, and service-worker cache parity. `npm run check` verifies JavaScript syntax, zero em or en dashes, zero absolute home paths, zero external runtime URL loads, and DOM ID parity between the scripts and the markup.
+`npm test` runs the suite, which contains 255 tests covering covariance and variance math, portfolio ratios, normal-distribution utilities, parametric and historical VaR, parametric historical and Monte Carlo CVaR (Expected Shortfall) with exact tail-mean arithmetic and CVaR-versus-VaR ordering, maximum drawdown, exact frontier feasibility, seeded Monte Carlo reproducibility, the log-normal moment convention and its sampling-error verification, inflation adjustment, contribution compounding, fee drag in real dollars, cited data, the no-lookahead backtest with proportional transaction costs, first-paint pre-population, decision-assistant rules, WCAG border and brand-mark contrast, mobile touch-target sizes, service-worker cache behavior, CSV formula-injection safety, historical regime stress-test math against the bundled cited series, shareable-link hash encode/decode round-trip with malformed and hostile input rejection, the v9 rebalancing and fee-drag comparator with exact cited compounding, drift bounds, fee monotonicity, and safe-DOM rendering checks, the v10 sequence-of-returns withdrawal stress simulator with rolling 20-year cohort math, survival-rate monotonicity, worst-cohort identification, safe-DOM SVG construction, native print wiring, and service-worker cache parity, and the v11 regime-conditional correlation and diversification breakdown with exact Pearson correlation symmetry, calm versus stress year partition counts verified directly against the cited table, correlation shift math, effective independent bets and diversification ratio bounds, OWASP-safe CSV export preserving negative correlations, zero innerHTML in the new module and render path, and unchanged CITED_RETURNS and LICENSE data. `npm run check` verifies JavaScript syntax, zero em or en dashes, zero absolute home paths, zero external runtime URL loads, and DOM ID parity between the scripts and the markup.
 
 ## Project structure
 
@@ -57,9 +58,10 @@ npm run check
 │   ├── app.js              # UI state, SVG rendering, exports, service-worker registration
 │   ├── monte-carlo-async.js # Time-sliced cancellable Monte Carlo scheduler
 │   ├── quant.js            # Dependency-free quantitative finance engine
+│   ├── regime-correlation.js # Regime-conditional correlation and diversification breakdown (v11)
 │   └── withdrawal.js       # Sequence-of-returns withdrawal stress simulator (v10)
 ├── tests/
-│   └── quant.test.mjs      # 228 node:test validation tests
+│   └── quant.test.mjs      # 255 node:test validation tests
 ├── scripts/
 │   └── check.mjs           # Static check: syntax, dashes, home paths, URLs, DOM IDs
 ├── sw.js                   # Offline cache service worker
@@ -135,6 +137,19 @@ Your live six-asset mix is mapped onto the four cited series (international equi
 | Buy-and-hold drift | $201,188 | 9.23% | 23.4% |
 
 Buy-and-hold finished ahead over this particular window because equities rallied, but drift pushed the equity weight from 58.0% to 88.7% (+30.7 percentage points) and raised the max drawdown from 15.9% to 23.4%. The fee-drag cards project your starting wealth over your chosen horizon at the rebalanced CAGR with each expense ratio deducted from the annual return, using the same additive fee convention as the Monte Carlo engine. Over 20 years from $10,000, the zero-fee baseline reaches $52,639; the 0.75% active fund fee drags $6,809 (12.9% of ending wealth) against $482 (0.9%) for the 0.05% index ETF. Every number comes from the bundled cited table or exact closed-form compounding; nothing is simulated or fabricated. The panel is rendered exclusively through safe DOM and SVG APIs (createElement, createElementNS, textContent) with no raw HTML parsing sinks, and its readout is included in the print risk memo and the JSON, Markdown, and CSV exports.
+
+## Regime-conditional correlation and diversification breakdown
+
+The central lesson in quantitative portfolio risk is that correlations tend to rise in a crash: diversification that looks strong in calm markets can collapse exactly when it is needed most. This panel computes three pairwise Pearson correlation matrices directly from the bundled cited 1928-2025 annual return table across the four cited series (US equities, Treasury bonds, T-bills, gold):
+
+- **Full sample:** all 98 cited years from 1928 to 2025.
+- **Calm regime:** the years where the S&P 500 total return was greater than or equal to 0%. The exact count is shown transparently.
+- **Stress regime:** the years where the S&P 500 total return was worse than -10%. The exact count is shown transparently.
+- **Shift matrix:** the element-wise difference (stress minus calm) for every pair, showing exactly how much each correlation moved between regimes.
+
+Your live six-asset portfolio is mapped onto the four cited series (international equities and REITs use the S&P 500, matching every other historical module). For each regime the panel reports the **effective number of independent bets** (`N_eff = 1 / (w'Rw)`, which equals 1 when all correlations are 1 and rises toward the asset count as correlations fall) and the **diversification ratio** (weighted-average individual volatility divided by portfolio volatility, always at least 1). The shift in both metrics between calm and stress is shown alongside.
+
+Three view buttons (each at least 44 by 44 pixels) switch the heatmap between Calm Years, Stress Years, and Shift. Every cell displays its numeric rho value with a contrasting text color computed from the background luminance, so the values meet WCAG AA 4.5:1 contrast in both light and dark themes and never rely on color alone. The shift view adds up/down/flat badges. An OWASP-safe CSV export covers all three matrices, the shift matrix, and the diversification metrics, with negative correlations preserved as plain numbers. The panel is rendered exclusively through safe DOM APIs (createElement, textContent) with no raw HTML parsing sinks, and its readout is included in the print risk memo through the same `beforeprint` listener that refreshes the withdrawal simulator.
 
 ## Shareable portfolio link
 
