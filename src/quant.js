@@ -296,9 +296,17 @@ export function toWeightArray(weights, assets = ASSET_CLASSES) {
 
 export function normalizeWeights(weights, assets = ASSET_CLASSES) {
   const raw = toWeightArray(weights, assets);
-  const total = raw.reduce((sum, weight) => sum + weight, 0);
+  let total = raw.reduce((sum, weight) => sum + weight, 0);
   if (total === 0) {
     return assets.map(() => 1 / assets.length);
+  }
+  if (!Number.isFinite(total)) {
+    // The naive sum overflowed to Infinity (for example 1e308 + 1e308).
+    // Scale by the maximum weight so the sum stays finite, then normalize.
+    const max = Math.max(...raw);
+    const scaled = raw.map((weight) => weight / max);
+    total = scaled.reduce((sum, weight) => sum + weight, 0);
+    return scaled.map((weight) => weight / total);
   }
   return raw.map((weight) => weight / total);
 }
@@ -1886,7 +1894,7 @@ export function csvCell(value) {
     return String(value);
   }
   let text = String(value);
-  if (/^[=+\-@\t\r]/.test(text)) {
+  if (/^[ \t\r\n]*[=+\-@\t\r\n]/.test(text)) {
     text = `'${text}`;
   }
   if (/[",\n\r]/.test(text)) {

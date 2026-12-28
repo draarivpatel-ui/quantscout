@@ -237,6 +237,23 @@ test('wrong weight vector length is rejected', () => {
   assert.throws(() => normalizeWeights([1, 0]), RangeError);
 });
 
+test('normalizeWeights handles extreme finite weights without overflowing the sum', () => {
+  // 1e308 + 1e308 overflows to Infinity in a naive sum, which would zero out
+  // every normalized weight. Scaling by the max before summing prevents this.
+  const normalized = normalizeWeights([1e308, 1e308, 0, 0, 0, 0]);
+  approximately(normalized[0], 0.5, 1e-15);
+  approximately(normalized[1], 0.5, 1e-15);
+  assert.equal(normalized[2], 0);
+  approximately(normalized.reduce((sum, weight) => sum + weight, 0), 1, 1e-15);
+  // Mixed extreme and normal weights still normalize proportionally.
+  const mixed = normalizeWeights([1e308, 1, 0, 0, 0, 0]);
+  approximately(mixed[0], 1, 1e-15);
+  approximately(mixed[1], 1e-308, 1e-320);
+  // Non-finite inputs are still rejected by toWeightArray validation.
+  assert.throws(() => normalizeWeights([Infinity, 0, 0, 0, 0, 0]), TypeError);
+  assert.throws(() => normalizeWeights([NaN, 0, 0, 0, 0, 0]), TypeError);
+});
+
 test('single-asset portfolio expected return equals that asset assumption', () => {
   approximately(portfolioExpectedReturn({ usEquities: 1 }), 0.072, 1e-15);
 });
@@ -1414,7 +1431,7 @@ test('pre-populated assistant summary matches the default decision profile', () 
   assert.equal(match[1], decision.summary);
 });
 
-test('WCAG 1.4.11 border contrast, live status role, and v14 navigation-only SW hold', () => {
+test('WCAG 1.4.11 border contrast, live status role, and v15 navigation-only SW hold', () => {
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
@@ -1456,7 +1473,7 @@ test('WCAG 1.4.11 border contrast, live status role, and v14 navigation-only SW 
     }
   }
   assert.ok(/id="calculationStatus"[^>]*role="status"[^>]*aria-live="polite"/.test(html), 'status pill must expose polite status role');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v14`"), 'SW cache version bumped to v14');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v15`"), 'SW cache version bumped to v15');
   assert.ok(sw.includes("event.request.mode === 'navigate'"), 'SW fallback restricted to navigations');
   assert.ok(sw.includes('ignoreSearch: true'), 'SW cache.match uses ignoreSearch for query-string navigations');
 });
@@ -1495,6 +1512,44 @@ test('brand-mark QS text contrast is at least 4.5:1 across all gradient stops in
       assert.ok(r >= 4.5, `${label} brand-mark text vs gradient ${stopName} contrast ${r.toFixed(2)} < 4.5`);
     }
   }
+});
+
+test('light theme text-soft contrast is at least 5.0:1 on background and elevated surfaces', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const rootBlock = /:root\s*\{([\s\S]*?)\}/.exec(css)[1];
+  const lightBlock = /html\[data-theme="light"\]\s*\{([\s\S]*?)\}/.exec(css)[1];
+
+  const parseHex = (block, name) => {
+    const m = new RegExp(`${name}:\\s*#([0-9a-fA-F]{6})`).exec(block);
+    assert.ok(m, `missing hex token ${name}`);
+    return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+  };
+  const lum = (rgb) => {
+    const lin = rgb.map((v) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+  };
+  const ratio = (a, b) => {
+    const la = lum(a);
+    const lb = lum(b);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+  };
+
+  // Light theme: text-soft must clear 5.0:1 on both bg and bg-elevated.
+  const lightSoft = parseHex(lightBlock, '--text-soft');
+  for (const bgToken of ['--bg', '--bg-elevated']) {
+    const bg = parseHex(lightBlock, bgToken);
+    const r = ratio(lightSoft, bg);
+    assert.ok(r >= 5.0, `light --text-soft vs ${bgToken} contrast ${r.toFixed(2)} < 5.0`);
+  }
+
+  // Dark theme: text-soft must stay at or above 7.0:1 on bg.
+  const darkSoft = parseHex(rootBlock, '--text-soft');
+  const darkBg = parseHex(rootBlock, '--bg');
+  const darkRatio = ratio(darkSoft, darkBg);
+  assert.ok(darkRatio >= 7.0, `dark --text-soft vs --bg contrast ${darkRatio.toFixed(2)} < 7.0`);
 });
 
 test('mobile touch targets meet the 44px minimum for brand, theme toggle, sliders, and summaries', () => {
@@ -1536,6 +1591,22 @@ test('csvCell escapes OWASP formula-injection leading characters with a single q
   // Carriage return is both a formula trigger and an RFC 4180 special char,
   // so it gets the single-quote prefix and double-quote wrapping.
   assert.equal(csvCell('\rreturn'), '"\'\rreturn"');
+});
+
+test('csvCell neutralizes all 7 OWASP triggers including \\n and leading whitespace', () => {
+  // The seven OWASP CSV injection triggers: = + - @ tab CR LF.
+  assert.equal(csvCell('=cmd'), "'=cmd");
+  assert.equal(csvCell('+cmd'), "'+cmd");
+  assert.equal(csvCell('-cmd'), "'-cmd");
+  assert.equal(csvCell('@cmd'), "'@cmd");
+  assert.equal(csvCell('\tcmd'), "'\tcmd");
+  // CR and LF are also RFC 4180 special chars, so they get double-quote wrapping too.
+  assert.equal(csvCell('\rcmd'), '"\'\rcmd"');
+  assert.equal(csvCell('\ncmd'), '"\'\ncmd"');
+  // Leading whitespace before a trigger character is also neutralized.
+  assert.equal(csvCell('  =cmd'), "'  =cmd");
+  assert.equal(csvCell('\t=cmd'), "'\t=cmd");
+  assert.equal(csvCell('  \tcmd'), "'  \tcmd");
 });
 
 test('csvCell preserves real numeric cells unchanged', () => {
@@ -1822,11 +1893,11 @@ test('buildCsvRows includes CVaR metrics in the key metrics section', () => {
 
 // --- Service worker behavioral tests ---
 
-test('sw.js v14: cache name, waitUntil wrapping, scoped reads, synchronous cache.put guard', () => {
+test('sw.js v15: cache name, waitUntil wrapping, scoped reads, synchronous cache.put guard', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
 
-  // Cache name is v14.
-  assert.ok(sw.includes("`${CACHE_PREFIX}v14`"), 'SW cache name is quantscout-offline-v14');
+  // Cache name is v15.
+  assert.ok(sw.includes("`${CACHE_PREFIX}v15`"), 'SW cache name is quantscout-offline-v15');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v9`"), 'SW no longer references v9');
 
   // skipWaiting is inside install waitUntil chain.
@@ -2436,11 +2507,11 @@ test('v9 comparator is painted synchronously on first paint', () => {
   assert.ok(computeBody.includes('compareExpenseRatioDrag'), 'sync scenario must compute the fee drag');
 });
 
-test('v14 sw.js keeps the cache strictly prefix-scoped to quantscout-offline-', () => {
+test('v15 sw.js keeps the cache strictly prefix-scoped to quantscout-offline-', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   assert.ok(sw.includes("const CACHE_PREFIX = 'quantscout-offline-';"), 'cache prefix must be quantscout-offline-');
   assert.ok(sw.includes('key.startsWith(CACHE_PREFIX)'), 'activate must delete only prefixed caches');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v14`"), 'cache name must be quantscout-offline-v14');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v15`"), 'cache name must be quantscout-offline-v15');
   assert.ok(sw.includes('ignoreSearch: true'), 'ignoreSearch must stay enabled');
   assert.ok(!/caches\.match\(/.test(sw), 'no origin-wide caches.match() calls');
 });
@@ -2733,9 +2804,9 @@ test('v10 print styles keep the withdrawal panel visible and hide the rate selec
   assert.ok(/\.withdrawal-panel \.chart-frame\s*\{[^}]*display:\s*block/.test(printBody), 'print must show the withdrawal chart frame');
 });
 
-test('v14 sw.js precaches src/withdrawal.js under the v14 cache name', () => {
+test('v15 sw.js precaches src/withdrawal.js under the v15 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v14`"), 'cache name must be quantscout-offline-v14');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v15`"), 'cache name must be quantscout-offline-v15');
   assert.ok(sw.includes("'src/withdrawal.js'"), 'sw.js must precache src/withdrawal.js');
 });
 
@@ -3158,9 +3229,9 @@ test('v11 print styles hide the view buttons and export button but keep the matr
   assert.ok(/\.regime-correlation-export[\s\S]*?display:\s*none/.test(printBody), 'print must hide the export button');
 });
 
-test('v14 sw.js precaches src/regime-correlation.js under the v14 cache name', () => {
+test('v15 sw.js precaches src/regime-correlation.js under the v15 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v14`"), 'cache name must be quantscout-offline-v14');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v15`"), 'cache name must be quantscout-offline-v15');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v10`"), 'SW no longer references v10');
   assert.ok(sw.includes("'src/regime-correlation.js'"), 'sw.js must precache src/regime-correlation.js');
   // Existing guarantees still hold.
@@ -3603,9 +3674,9 @@ test('v12 print styles hide the view buttons and export button but keep the pane
   assert.ok(/\.drawdown-export[\s\S]*?display:\s*none/.test(printBody), 'print must hide the drawdown export button');
 });
 
-test('v14 sw.js precaches src/drawdown-recovery.js under the v14 cache name', () => {
+test('v15 sw.js precaches src/drawdown-recovery.js under the v15 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v14`"), 'cache name must be quantscout-offline-v14');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v15`"), 'cache name must be quantscout-offline-v15');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v12`"), 'SW no longer references v12');
   assert.ok(sw.includes("'src/drawdown-recovery.js'"), 'sw.js must precache src/drawdown-recovery.js');
   // Existing guarantees still hold.
@@ -3976,9 +4047,9 @@ test('v13 print styles hide the view buttons and export button but keep the pane
   assert.ok(/\.rolling-windows-export[\s\S]*?display:\s*none/.test(printBody), 'print must hide the rolling windows export button');
 });
 
-test('v14 sw.js precaches src/rolling-windows.js under the v14 cache name', () => {
+test('v15 sw.js precaches src/rolling-windows.js under the v15 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v14`"), 'cache name must be quantscout-offline-v14');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v15`"), 'cache name must be quantscout-offline-v15');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v12`"), 'SW no longer references v12');
   assert.ok(sw.includes("'src/rolling-windows.js'"), 'sw.js must precache src/rolling-windows.js');
   // Existing guarantees still hold.
