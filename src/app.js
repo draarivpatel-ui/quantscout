@@ -379,9 +379,11 @@ function buildPresetButtons() {
     button.className = 'preset-button';
     button.dataset.presetId = preset.id;
     button.setAttribute('aria-pressed', String(preset.id === state.selectedPreset));
-    button.innerHTML = `<strong></strong><small></small>`;
-    button.querySelector('strong').textContent = preset.name;
-    button.querySelector('small').textContent = preset.description;
+    const strong = document.createElement('strong');
+    strong.textContent = preset.name;
+    const small = document.createElement('small');
+    small.textContent = preset.description;
+    button.append(strong, small);
     button.addEventListener('click', () => applyPreset(preset.id));
     fragment.append(button);
   });
@@ -417,8 +419,12 @@ function buildAllocationControls() {
 
     const label = document.createElement('div');
     label.className = 'asset-label';
-    label.innerHTML = `<span class="asset-color" aria-hidden="true"></span><span></span>`;
-    label.querySelector('span:last-child').textContent = asset.name;
+    const colorSpan = document.createElement('span');
+    colorSpan.className = 'asset-color';
+    colorSpan.setAttribute('aria-hidden', 'true');
+    const nameSpan = document.createElement('span');
+    nameSpan.textContent = asset.name;
+    label.append(colorSpan, nameSpan);
 
     const sliderWrap = document.createElement('div');
     sliderWrap.className = 'asset-slider-wrap';
@@ -693,33 +699,108 @@ function renderFrontierChart(scenario) {
   const currentX = xScale(scenario.volatility);
   const currentY = yScale(scenario.expectedReturn);
 
-  elements.frontierChart.innerHTML = `
-    <svg viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="frontierSvgTitle frontierSvgDesc">
-      <title id="frontierSvgTitle">Long-only Markowitz efficient frontier</title>
-      <desc id="frontierSvgDesc">Annual volatility on the horizontal axis and expected annual return on the vertical axis. The current portfolio is highlighted.</desc>
-      ${yTicks.map((tick) => `
-        <line class="chart-grid-line" x1="${margin.left}" x2="${width - margin.right}" y1="${yScale(tick)}" y2="${yScale(tick)}"></line>
-        <text class="chart-tick-label" x="${margin.left - 10}" y="${yScale(tick) + 4}" text-anchor="end">${formatPercent(tick, 1)}</text>
-      `).join('')}
-      ${xTicks.map((tick) => `
-        <line class="chart-grid-line" x1="${xScale(tick)}" x2="${xScale(tick)}" y1="${margin.top}" y2="${height - margin.bottom}"></line>
-        <text class="chart-tick-label" x="${xScale(tick)}" y="${height - margin.bottom + 24}" text-anchor="middle">${formatPercent(tick, 0)}</text>
-      `).join('')}
-      <line class="chart-axis" x1="${margin.left}" x2="${width - margin.right}" y1="${height - margin.bottom}" y2="${height - margin.bottom}"></line>
-      <line class="chart-axis" x1="${margin.left}" x2="${margin.left}" y1="${margin.top}" y2="${height - margin.bottom}"></line>
-      <text class="chart-axis-label" x="${margin.left + innerWidth / 2}" y="${height - 14}" text-anchor="middle">Annualized volatility</text>
-      <text class="chart-axis-label" transform="rotate(-90 18 ${margin.top + innerHeight / 2})" x="18" y="${margin.top + innerHeight / 2}" text-anchor="middle">Expected return</text>
-      <path class="frontier-line" d="${linePath}"></path>
-      ${frontierPoints.filter((_, index) => index % 3 === 0).map((point) => `
-        <circle class="frontier-point" cx="${xScale(point.x)}" cy="${yScale(point.y)}" r="3.4">
-          <title>σ ${formatPercent(point.x, 2)}, μ ${formatPercent(point.y, 2)}</title>
-        </circle>
-      `).join('')}
-      <circle class="current-marker" cx="${currentX}" cy="${currentY}" r="8"></circle>
-      <circle cx="${currentX}" cy="${currentY}" r="14" fill="none" stroke="var(--warning)" stroke-width="1.8" opacity="0.55"></circle>
-      <text class="chart-legend-label" x="${Math.min(currentX + 14, width - 122)}" y="${Math.max(currentY - 12, 20)}">current portfolio</text>
-    </svg>
-  `;
+  const svg = svgElement('svg', {
+    viewBox: `0 0 ${width} ${height}`,
+    role: 'img',
+    'aria-labelledby': 'frontierSvgTitle frontierSvgDesc',
+  });
+  svg.append(
+    svgElement('title', { id: 'frontierSvgTitle' }, 'Long-only Markowitz efficient frontier'),
+    svgElement('desc', { id: 'frontierSvgDesc' }, 'Annual volatility on the horizontal axis and expected annual return on the vertical axis. The current portfolio is highlighted.'),
+  );
+  for (const tick of yTicks) {
+    svg.append(
+      svgElement('line', {
+        class: 'chart-grid-line',
+        x1: margin.left,
+        x2: width - margin.right,
+        y1: yScale(tick),
+        y2: yScale(tick),
+      }),
+      svgElement('text', {
+        class: 'chart-tick-label',
+        x: margin.left - 10,
+        y: yScale(tick) + 4,
+        'text-anchor': 'end',
+      }, formatPercent(tick, 1)),
+    );
+  }
+  for (const tick of xTicks) {
+    svg.append(
+      svgElement('line', {
+        class: 'chart-grid-line',
+        x1: xScale(tick),
+        x2: xScale(tick),
+        y1: margin.top,
+        y2: height - margin.bottom,
+      }),
+      svgElement('text', {
+        class: 'chart-tick-label',
+        x: xScale(tick),
+        y: height - margin.bottom + 24,
+        'text-anchor': 'middle',
+      }, formatPercent(tick, 0)),
+    );
+  }
+  svg.append(
+    svgElement('line', {
+      class: 'chart-axis',
+      x1: margin.left,
+      x2: width - margin.right,
+      y1: height - margin.bottom,
+      y2: height - margin.bottom,
+    }),
+    svgElement('line', {
+      class: 'chart-axis',
+      x1: margin.left,
+      x2: margin.left,
+      y1: margin.top,
+      y2: height - margin.bottom,
+    }),
+    svgElement('text', {
+      class: 'chart-axis-label',
+      x: margin.left + innerWidth / 2,
+      y: height - 14,
+      'text-anchor': 'middle',
+    }, 'Annualized volatility'),
+    svgElement('text', {
+      class: 'chart-axis-label',
+      transform: `rotate(-90 18 ${margin.top + innerHeight / 2})`,
+      x: 18,
+      y: margin.top + innerHeight / 2,
+      'text-anchor': 'middle',
+    }, 'Expected return'),
+    svgElement('path', { class: 'frontier-line', d: linePath }),
+  );
+  for (const [index, point] of frontierPoints.entries()) {
+    if (index % 3 !== 0) continue;
+    const circle = svgElement('circle', {
+      class: 'frontier-point',
+      cx: xScale(point.x),
+      cy: yScale(point.y),
+      r: 3.4,
+    });
+    circle.append(svgElement('title', {}, `σ ${formatPercent(point.x, 2)}, μ ${formatPercent(point.y, 2)}`));
+    svg.append(circle);
+  }
+  svg.append(
+    svgElement('circle', { class: 'current-marker', cx: currentX, cy: currentY, r: 8 }),
+    svgElement('circle', {
+      cx: currentX,
+      cy: currentY,
+      r: 14,
+      fill: 'none',
+      stroke: 'var(--warning)',
+      'stroke-width': 1.8,
+      opacity: 0.55,
+    }),
+    svgElement('text', {
+      class: 'chart-legend-label',
+      x: Math.min(currentX + 14, width - 122),
+      y: Math.max(currentY - 12, 20),
+    }, 'current portfolio'),
+  );
+  elements.frontierChart.replaceChildren(svg);
 }
 
 function renderMonteCarloChart(scenario) {
@@ -752,35 +833,105 @@ function renderMonteCarloChart(scenario) {
     ? 'No goal set'
     : `${(final.goalProbability * 100).toFixed(0)}% goal probability`;
 
-  elements.monteCarloChart.innerHTML = `
-    <svg viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="monteCarloSvgTitle monteCarloSvgDesc">
-      <title id="monteCarloSvgTitle">Monte Carlo inflation-adjusted wealth fan</title>
-      <desc id="monteCarloSvgDesc">The shaded region is the tenth to ninetieth percentile band. The center line is the median outcome.</desc>
-      ${yTicks.map((tick) => `
-        <line class="chart-grid-line" x1="${margin.left}" x2="${width - margin.right}" y1="${yScale(tick)}" y2="${yScale(tick)}"></line>
-        <text class="chart-tick-label" x="${margin.left - 10}" y="${yScale(tick) + 4}" text-anchor="end">${compactCurrencyFormatter.format(tick)}</text>
-      `).join('')}
-      ${xTicks.map((tick) => `
-        <line class="chart-grid-line" x1="${xScale(tick)}" x2="${xScale(tick)}" y1="${margin.top}" y2="${height - margin.bottom}"></line>
-        <text class="chart-tick-label" x="${xScale(tick)}" y="${height - margin.bottom + 24}" text-anchor="middle">${Math.round(tick)}y</text>
-      `).join('')}
-      <line class="chart-axis" x1="${margin.left}" x2="${width - margin.right}" y1="${height - margin.bottom}" y2="${height - margin.bottom}"></line>
-      <line class="chart-axis" x1="${margin.left}" x2="${margin.left}" y1="${margin.top}" y2="${height - margin.bottom}"></line>
-      <text class="chart-axis-label" x="${margin.left + innerWidth / 2}" y="${height - 14}" text-anchor="middle">Years</text>
-      <text class="chart-axis-label" transform="rotate(-90 18 ${margin.top + innerHeight / 2})" x="18" y="${margin.top + innerHeight / 2}" text-anchor="middle">Wealth in today's dollars</text>
-      <path class="fan-band" d="${bandPath}"></path>
-      <path class="fan-outer" d="${svgPointPath(p10Points, xScale, yScale)}"></path>
-      <path class="fan-outer" d="${svgPointPath(p90Points, xScale, yScale)}"></path>
-      <path class="fan-median" d="${svgPointPath(p50Points, xScale, yScale)}"></path>
-      ${goal > 0 ? `
-        <line class="goal-line" x1="${margin.left}" x2="${width - margin.right}" y1="${yScale(goal)}" y2="${yScale(goal)}"></line>
-        <text class="goal-label" x="${width - margin.right - 8}" y="${Math.max(yScale(goal) - 8, 16)}" text-anchor="end">goal ${compactCurrencyFormatter.format(goal)}</text>
-      ` : ''}
-      <text class="chart-legend-label" x="${margin.left + 8}" y="${margin.top + 12}" text-anchor="start">P90</text>
-      <text class="chart-legend-label" x="${margin.left + 8}" y="${margin.top + 30}" text-anchor="start">P50</text>
-      <text class="chart-legend-label" x="${margin.left + 8}" y="${margin.top + 48}" text-anchor="start">P10</text>
-    </svg>
-  `;
+  const svg = svgElement('svg', {
+    viewBox: `0 0 ${width} ${height}`,
+    role: 'img',
+    'aria-labelledby': 'monteCarloSvgTitle monteCarloSvgDesc',
+  });
+  svg.append(
+    svgElement('title', { id: 'monteCarloSvgTitle' }, 'Monte Carlo inflation-adjusted wealth fan'),
+    svgElement('desc', { id: 'monteCarloSvgDesc' }, 'The shaded region is the tenth to ninetieth percentile band. The center line is the median outcome.'),
+  );
+  for (const tick of yTicks) {
+    svg.append(
+      svgElement('line', {
+        class: 'chart-grid-line',
+        x1: margin.left,
+        x2: width - margin.right,
+        y1: yScale(tick),
+        y2: yScale(tick),
+      }),
+      svgElement('text', {
+        class: 'chart-tick-label',
+        x: margin.left - 10,
+        y: yScale(tick) + 4,
+        'text-anchor': 'end',
+      }, compactCurrencyFormatter.format(tick)),
+    );
+  }
+  for (const tick of xTicks) {
+    svg.append(
+      svgElement('line', {
+        class: 'chart-grid-line',
+        x1: xScale(tick),
+        x2: xScale(tick),
+        y1: margin.top,
+        y2: height - margin.bottom,
+      }),
+      svgElement('text', {
+        class: 'chart-tick-label',
+        x: xScale(tick),
+        y: height - margin.bottom + 24,
+        'text-anchor': 'middle',
+      }, `${Math.round(tick)}y`),
+    );
+  }
+  svg.append(
+    svgElement('line', {
+      class: 'chart-axis',
+      x1: margin.left,
+      x2: width - margin.right,
+      y1: height - margin.bottom,
+      y2: height - margin.bottom,
+    }),
+    svgElement('line', {
+      class: 'chart-axis',
+      x1: margin.left,
+      x2: margin.left,
+      y1: margin.top,
+      y2: height - margin.bottom,
+    }),
+    svgElement('text', {
+      class: 'chart-axis-label',
+      x: margin.left + innerWidth / 2,
+      y: height - 14,
+      'text-anchor': 'middle',
+    }, 'Years'),
+    svgElement('text', {
+      class: 'chart-axis-label',
+      transform: `rotate(-90 18 ${margin.top + innerHeight / 2})`,
+      x: 18,
+      y: margin.top + innerHeight / 2,
+      'text-anchor': 'middle',
+    }, "Wealth in today's dollars"),
+    svgElement('path', { class: 'fan-band', d: bandPath }),
+    svgElement('path', { class: 'fan-outer', d: svgPointPath(p10Points, xScale, yScale) }),
+    svgElement('path', { class: 'fan-outer', d: svgPointPath(p90Points, xScale, yScale) }),
+    svgElement('path', { class: 'fan-median', d: svgPointPath(p50Points, xScale, yScale) }),
+  );
+  if (goal > 0) {
+    svg.append(
+      svgElement('line', {
+        class: 'goal-line',
+        x1: margin.left,
+        x2: width - margin.right,
+        y1: yScale(goal),
+        y2: yScale(goal),
+      }),
+      svgElement('text', {
+        class: 'goal-label',
+        x: width - margin.right - 8,
+        y: Math.max(yScale(goal) - 8, 16),
+        'text-anchor': 'end',
+      }, `goal ${compactCurrencyFormatter.format(goal)}`),
+    );
+  }
+  svg.append(
+    svgElement('text', { class: 'chart-legend-label', x: margin.left + 8, y: margin.top + 12, 'text-anchor': 'start' }, 'P90'),
+    svgElement('text', { class: 'chart-legend-label', x: margin.left + 8, y: margin.top + 30, 'text-anchor': 'start' }, 'P50'),
+    svgElement('text', { class: 'chart-legend-label', x: margin.left + 8, y: margin.top + 48, 'text-anchor': 'start' }, 'P10'),
+  );
+  elements.monteCarloChart.replaceChildren(svg);
 
   elements.monteCarloSummary.textContent =
     `After ${years} years in today's dollars: P10 ${formatCurrency(final.p10)}, median ${formatCurrency(final.p50)}, P90 ${formatCurrency(final.p90)} · ${goalText} across ${MONTE_CARLO_PATHS.toLocaleString()} seeded paths.`;
@@ -796,36 +947,60 @@ function renderFeeComparison(scenario) {
     : scenario.inputs.feeRate === comparison.highFeeRate
       ? 'The high-fee value is the median in the wealth chart.'
       : `The wealth chart uses your selected ${formatPercent(scenario.inputs.feeRate, 2)} fee, so its median of ${formatCurrency(scenario.monteCarlo.final.p50)} falls between these two.`;
-  elements.feeComparison.innerHTML = `
-    <div class="fee-total-grid">
-      <div class="fee-total">
-        <span>Low-fee median</span>
-        <strong>${formatCurrency(comparison.lowFeeMedian)}</strong>
-        <small>${formatPercent(comparison.lowFeeRate, 2)} annual fee</small>
-      </div>
-      <div class="fee-total">
-        <span>High-fee median</span>
-        <strong>${formatCurrency(comparison.highFeeMedian)}</strong>
-        <small>${formatPercent(comparison.highFeeRate, 2)} annual fee</small>
-      </div>
-      <div class="fee-total">
-        <span>Compounded drag</span>
-        <strong>${formatCurrency(comparison.feeDrag)}</strong>
-        <small>${formatPercent(comparison.percentOfLowFeeOutcomeConsumed, 1)} of low-fee median</small>
-      </div>
-    </div>
-    <div class="fee-bar-row">
-      <div class="fee-bar-label"><span>0.03% index fund</span><span>${formatCurrency(comparison.lowFeeMedian)}</span></div>
-      <div class="fee-bar-track" aria-hidden="true"><div class="fee-bar-fill" style="width:${lowWidth}%"></div></div>
-    </div>
-    <div class="fee-bar-row">
-      <div class="fee-bar-label"><span>1.20% high-fee fund</span><span>${formatCurrency(comparison.highFeeMedian)}</span></div>
-      <div class="fee-bar-track" aria-hidden="true"><div class="fee-bar-fill high-fee" style="width:${highWidth}%"></div></div>
-    </div>
-    <p class="fee-explanation">
-      All amounts are in today's dollars, after ${formatPercent(scenario.inputs.inflationRate, 1)} inflation. Both medians come from the same ${MONTE_CARLO_PATHS.toLocaleString()} seeded paths, and only the recurring fee changes. ${chartNote} The gap compounds because money lost to fees is also absent from every future year of growth.
-    </p>
-  `;
+  const container = elements.feeComparison;
+  container.replaceChildren();
+
+  const totalGrid = htmlElement('div', 'fee-total-grid');
+  const lowTotal = htmlElement('div', 'fee-total');
+  lowTotal.append(
+    htmlElement('span', null, 'Low-fee median'),
+    htmlElement('strong', null, formatCurrency(comparison.lowFeeMedian)),
+    htmlElement('small', null, `${formatPercent(comparison.lowFeeRate, 2)} annual fee`),
+  );
+  const highTotal = htmlElement('div', 'fee-total');
+  highTotal.append(
+    htmlElement('span', null, 'High-fee median'),
+    htmlElement('strong', null, formatCurrency(comparison.highFeeMedian)),
+    htmlElement('small', null, `${formatPercent(comparison.highFeeRate, 2)} annual fee`),
+  );
+  const dragTotal = htmlElement('div', 'fee-total');
+  dragTotal.append(
+    htmlElement('span', null, 'Compounded drag'),
+    htmlElement('strong', null, formatCurrency(comparison.feeDrag)),
+    htmlElement('small', null, `${formatPercent(comparison.percentOfLowFeeOutcomeConsumed, 1)} of low-fee median`),
+  );
+  totalGrid.append(lowTotal, highTotal, dragTotal);
+
+  const lowBarRow = htmlElement('div', 'fee-bar-row');
+  const lowBarLabel = htmlElement('div', 'fee-bar-label');
+  lowBarLabel.append(
+    htmlElement('span', null, '0.03% index fund'),
+    htmlElement('span', null, formatCurrency(comparison.lowFeeMedian)),
+  );
+  const lowBarTrack = htmlElement('div', 'fee-bar-track');
+  lowBarTrack.setAttribute('aria-hidden', 'true');
+  const lowBarFill = htmlElement('div', 'fee-bar-fill');
+  lowBarFill.style.width = `${lowWidth}%`;
+  lowBarTrack.append(lowBarFill);
+  lowBarRow.append(lowBarLabel, lowBarTrack);
+
+  const highBarRow = htmlElement('div', 'fee-bar-row');
+  const highBarLabel = htmlElement('div', 'fee-bar-label');
+  highBarLabel.append(
+    htmlElement('span', null, '1.20% high-fee fund'),
+    htmlElement('span', null, formatCurrency(comparison.highFeeMedian)),
+  );
+  const highBarTrack = htmlElement('div', 'fee-bar-track');
+  highBarTrack.setAttribute('aria-hidden', 'true');
+  const highBarFill = htmlElement('div', 'fee-bar-fill high-fee');
+  highBarFill.style.width = `${highWidth}%`;
+  highBarTrack.append(highBarFill);
+  highBarRow.append(highBarLabel, highBarTrack);
+
+  const explanation = htmlElement('p', 'fee-explanation',
+    `All amounts are in today's dollars, after ${formatPercent(scenario.inputs.inflationRate, 1)} inflation. Both medians come from the same ${MONTE_CARLO_PATHS.toLocaleString()} seeded paths, and only the recurring fee changes. ${chartNote} The gap compounds because money lost to fees is also absent from every future year of growth.`);
+
+  container.append(totalGrid, lowBarRow, highBarRow, explanation);
 }
 
 function backtestRows(backtest) {
@@ -876,97 +1051,158 @@ function renderBacktest(backtest) {
   const yearTicks = [0, 0.25, 0.5, 0.75, 1].map((share) => Math.round(share * backtest.yearCount));
   const mix = backtest.mappedAllocation;
 
-  elements.backtestResults.innerHTML = `
-    <div class="backtest-table-wrap" tabindex="0" role="region" aria-label="Held-out results table">
-      <table class="backtest-table">
-        <thead>
-          <tr><th scope="col">Portfolio</th><th scope="col">Yearly return</th><th scope="col">Net return</th><th scope="col">Volatility</th><th scope="col">Sharpe</th><th scope="col">Net Sharpe</th><th scope="col">Max drawdown</th><th scope="col">Worst year</th><th scope="col">Avg turnover</th><th scope="col">$1 grew to</th></tr>
-        </thead>
-        <tbody>
-          ${rows.map(({ name, key, metrics }) => `
-            <tr>
-              <th scope="row"><span class="backtest-key ${key}" aria-hidden="true"></span>${name}</th>
-              <td>${formatPercent(metrics.compoundReturn, 2)}</td>
-              <td>${formatPercent(metrics.netCompoundReturn, 2)}</td>
-              <td>${formatPercent(metrics.volatility, 1)}</td>
-              <td>${formatRatio(metrics.sharpe)}</td>
-              <td>${formatRatio(metrics.netSharpe)}</td>
-              <td>${formatPercent(metrics.maxDrawdown, 1)}</td>
-              <td>${formatPercent(metrics.worstYear, 1)}</td>
-              <td>${formatPercent(metrics.turnover, 1)}</td>
-              <td>${formatPreciseCurrency(metrics.growthOfOneDollar)}</td>
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
-    </div>
-    <div class="chart-frame">
-      <svg viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="backtestSvgTitle backtestSvgDesc">
-        <title id="backtestSvgTitle">Growth of one dollar in the held-out years</title>
-        <desc id="backtestSvgDesc">Nominal growth of one dollar from the start of ${backtest.firstYear} to the end of ${backtest.lastYear} for the three portfolios in the table.</desc>
-        ${chartTicks(0, maxY, maxY / tickStep + 1).map((tick) => `
-          <line class="chart-grid-line" x1="${margin.left}" x2="${width - margin.right}" y1="${yScale(tick)}" y2="${yScale(tick)}"></line>
-          <text class="chart-tick-label" x="${margin.left - 10}" y="${yScale(tick) + 4}" text-anchor="end">$${tick.toFixed(0)}</text>
-        `).join('')}
-        ${yearTicks.map((tick) => `
-          <text class="chart-tick-label" x="${xScale(tick)}" y="${height - margin.bottom + 24}" text-anchor="${tick === backtest.yearCount ? 'end' : 'middle'}">${backtest.firstYear - 1 + tick}</text>
-        `).join('')}
-        <text class="chart-axis-label" x="${margin.left + innerWidth / 2}" y="${height - 6}" text-anchor="middle">End of year</text>
-        ${rows.map(({ key, metrics }) => `
-          <path class="backtest-line ${key}" d="${svgPointPath(metrics.wealth.map((y, x) => ({ x, y })), xScale, yScale)}"></path>
-        `).join('')}
-      </svg>
-    </div>
-    <p class="chart-caption">${backtestSummary(backtest)}</p>
-    <p class="chart-caption">
-      Nominal returns for ${backtest.firstYear} to ${backtest.lastYear}; ${backtest.basis}. Average one-way turnover is ${formatPercent(backtest.quantScout.turnover, 1)} for your allocation, ${formatPercent(backtest.sixtyForty.turnover, 1)} for 60/40 and ${formatPercent(backtest.ridge.turnover, 1)} for the ridge model, and turnover uses only returns realized before each rebalance. The source table has no international stock or REIT series, so the S&amp;P 500 stands in for both. Your allocation is tested as ${formatPercent(mix.usEquities, 0)} stocks, ${formatPercent(mix.treasuryBonds, 0)} Treasury bonds, ${formatPercent(mix.treasuryBills, 0)} T-bills and ${formatPercent(mix.gold, 0)} gold. It was chosen knowing this history, so only the ridge model is a true forecast test.
-    </p>
-  `;
+  const container = elements.backtestResults;
+  container.replaceChildren();
+
+  const tableWrap = htmlElement('div', 'backtest-table-wrap');
+  tableWrap.tabIndex = 0;
+  tableWrap.setAttribute('role', 'region');
+  tableWrap.setAttribute('aria-label', 'Held-out results table');
+
+  const table = htmlElement('table', 'backtest-table');
+  const thead = document.createElement('thead');
+  const headerRow = document.createElement('tr');
+  for (const label of ['Portfolio', 'Yearly return', 'Net return', 'Volatility', 'Sharpe', 'Net Sharpe', 'Max drawdown', 'Worst year', 'Avg turnover', '$1 grew to']) {
+    const th = document.createElement('th');
+    th.scope = 'col';
+    th.textContent = label;
+    headerRow.append(th);
+  }
+  thead.append(headerRow);
+
+  const tbody = document.createElement('tbody');
+  for (const { name, key, metrics } of rows) {
+    const tr = document.createElement('tr');
+    const th = document.createElement('th');
+    th.scope = 'row';
+    const keySpan = htmlElement('span', `backtest-key ${key}`);
+    keySpan.setAttribute('aria-hidden', 'true');
+    th.append(keySpan, document.createTextNode(name));
+    tr.append(
+      th,
+      htmlElement('td', null, formatPercent(metrics.compoundReturn, 2)),
+      htmlElement('td', null, formatPercent(metrics.netCompoundReturn, 2)),
+      htmlElement('td', null, formatPercent(metrics.volatility, 1)),
+      htmlElement('td', null, formatRatio(metrics.sharpe)),
+      htmlElement('td', null, formatRatio(metrics.netSharpe)),
+      htmlElement('td', null, formatPercent(metrics.maxDrawdown, 1)),
+      htmlElement('td', null, formatPercent(metrics.worstYear, 1)),
+      htmlElement('td', null, formatPercent(metrics.turnover, 1)),
+      htmlElement('td', null, formatPreciseCurrency(metrics.growthOfOneDollar)),
+    );
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  tableWrap.append(table);
+
+  const chartFrame = htmlElement('div', 'chart-frame');
+  const svg = svgElement('svg', {
+    viewBox: `0 0 ${width} ${height}`,
+    role: 'img',
+    'aria-labelledby': 'backtestSvgTitle backtestSvgDesc',
+  });
+  svg.append(
+    svgElement('title', { id: 'backtestSvgTitle' }, 'Growth of one dollar in the held-out years'),
+    svgElement('desc', { id: 'backtestSvgDesc' }, `Nominal growth of one dollar from the start of ${backtest.firstYear} to the end of ${backtest.lastYear} for the three portfolios in the table.`),
+  );
+  for (const tick of chartTicks(0, maxY, maxY / tickStep + 1)) {
+    svg.append(
+      svgElement('line', {
+        class: 'chart-grid-line',
+        x1: margin.left,
+        x2: width - margin.right,
+        y1: yScale(tick),
+        y2: yScale(tick),
+      }),
+      svgElement('text', {
+        class: 'chart-tick-label',
+        x: margin.left - 10,
+        y: yScale(tick) + 4,
+        'text-anchor': 'end',
+      }, `$${tick.toFixed(0)}`),
+    );
+  }
+  for (const tick of yearTicks) {
+    svg.append(svgElement('text', {
+      class: 'chart-tick-label',
+      x: xScale(tick),
+      y: height - margin.bottom + 24,
+      'text-anchor': tick === backtest.yearCount ? 'end' : 'middle',
+    }, String(backtest.firstYear - 1 + tick)));
+  }
+  svg.append(svgElement('text', {
+    class: 'chart-axis-label',
+    x: margin.left + innerWidth / 2,
+    y: height - 6,
+    'text-anchor': 'middle',
+  }, 'End of year'));
+  for (const { key, metrics } of rows) {
+    svg.append(svgElement('path', {
+      class: `backtest-line ${key}`,
+      d: svgPointPath(metrics.wealth.map((y, x) => ({ x, y })), xScale, yScale),
+    }));
+  }
+  chartFrame.append(svg);
+
+  const summaryCaption = htmlElement('p', 'chart-caption', backtestSummary(backtest));
+  const detailCaption = htmlElement('p', 'chart-caption',
+    `Nominal returns for ${backtest.firstYear} to ${backtest.lastYear}; ${backtest.basis}. Average one-way turnover is ${formatPercent(backtest.quantScout.turnover, 1)} for your allocation, ${formatPercent(backtest.sixtyForty.turnover, 1)} for 60/40 and ${formatPercent(backtest.ridge.turnover, 1)} for the ridge model, and turnover uses only returns realized before each rebalance. The source table has no international stock or REIT series, so the S&P 500 stands in for both. Your allocation is tested as ${formatPercent(mix.usEquities, 0)} stocks, ${formatPercent(mix.treasuryBonds, 0)} Treasury bonds, ${formatPercent(mix.treasuryBills, 0)} T-bills and ${formatPercent(mix.gold, 0)} gold. It was chosen knowing this history, so only the ridge model is a true forecast test.`);
+
+  container.append(tableWrap, chartFrame, summaryCaption, detailCaption);
 }
 
 function renderRegimeStressTest(weights) {
   const stress = regimeStressTest(weights);
-  const rows = stress.regimes.map((regime) => {
+  const container = elements.regimeStressResults;
+  container.replaceChildren();
+
+  const tableWrap = htmlElement('div', 'regime-table-wrap');
+  tableWrap.tabIndex = 0;
+  tableWrap.setAttribute('role', 'region');
+  tableWrap.setAttribute('aria-label', 'Historical regime stress-test table');
+
+  const table = htmlElement('table', 'regime-table');
+  const thead = document.createElement('thead');
+  const headerRow = document.createElement('tr');
+  for (const label of ['Regime', 'Your return', 'Your max DD', 'Your worst yr', 'Equal-wt return', 'Equal-wt max DD', 'vs Equal-wt']) {
+    const th = document.createElement('th');
+    th.scope = 'col';
+    th.textContent = label;
+    headerRow.append(th);
+  }
+  thead.append(headerRow);
+
+  const tbody = document.createElement('tbody');
+  for (const regime of stress.regimes) {
     const delta = regime.portfolio.cumulativeReturn - regime.benchmark.cumulativeReturn;
     const deltaClass = delta >= 0 ? 'regime-delta-positive' : 'regime-delta-negative';
     const deltaText = `${delta >= 0 ? '+' : ''}${(delta * 100).toFixed(1)}%`;
-    return `
-      <tr>
-        <th scope="row">
-          <span class="regime-name">${regime.name}</span>
-          <small class="regime-years">${regime.firstYear === regime.lastYear ? regime.firstYear : `${regime.firstYear}-${regime.lastYear}`}</small>
-        </th>
-        <td>${formatPercent(regime.portfolio.cumulativeReturn, 1)}</td>
-        <td>${formatPercent(regime.portfolio.maxDrawdown, 1)}</td>
-        <td>${formatPercent(regime.portfolio.worstYear, 1)}</td>
-        <td>${formatPercent(regime.benchmark.cumulativeReturn, 1)}</td>
-        <td>${formatPercent(regime.benchmark.maxDrawdown, 1)}</td>
-        <td class="${deltaClass}">${deltaText}</td>
-      </tr>
-    `;
-  }).join('');
 
-  elements.regimeStressResults.innerHTML = `
-    <div class="regime-table-wrap" tabindex="0" role="region" aria-label="Historical regime stress-test table">
-      <table class="regime-table">
-        <thead>
-          <tr>
-            <th scope="col">Regime</th>
-            <th scope="col">Your return</th>
-            <th scope="col">Your max DD</th>
-            <th scope="col">Your worst yr</th>
-            <th scope="col">Equal-wt return</th>
-            <th scope="col">Equal-wt max DD</th>
-            <th scope="col">vs Equal-wt</th>
-          </tr>
-        </thead>
-        <tbody>${rows}</tbody>
-      </table>
-    </div>
-    <p class="chart-caption">
-      Each window replays real cited annual returns from the bundled 1928-2025 series. Your six-asset mix is mapped onto the four cited series (international equities and REITs use the S&P 500). The equal-weight benchmark splits 25% across each cited series. Max DD is the worst peak-to-trough decline inside the window. Past crises do not predict future ones.
-    </p>
-  `;
+    const tr = document.createElement('tr');
+    const th = document.createElement('th');
+    th.scope = 'row';
+    th.append(
+      htmlElement('span', 'regime-name', regime.name),
+      htmlElement('small', 'regime-years', regime.firstYear === regime.lastYear ? String(regime.firstYear) : `${regime.firstYear}-${regime.lastYear}`),
+    );
+    tr.append(
+      th,
+      htmlElement('td', null, formatPercent(regime.portfolio.cumulativeReturn, 1)),
+      htmlElement('td', null, formatPercent(regime.portfolio.maxDrawdown, 1)),
+      htmlElement('td', null, formatPercent(regime.portfolio.worstYear, 1)),
+      htmlElement('td', null, formatPercent(regime.benchmark.cumulativeReturn, 1)),
+      htmlElement('td', null, formatPercent(regime.benchmark.maxDrawdown, 1)),
+      htmlElement('td', deltaClass, deltaText),
+    );
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  tableWrap.append(table);
+
+  const caption = htmlElement('p', 'chart-caption',
+    'Each window replays real cited annual returns from the bundled 1928-2025 series. Your six-asset mix is mapped onto the four cited series (international equities and REITs use the S&P 500). The equal-weight benchmark maps the six-asset equal weight (1/6 each) onto the four cited series: 50% S&P 500 (US equities + international equities + REITs), 16.67% Treasury bonds, 16.67% T-bills, 16.67% gold. Max DD is the worst peak-to-trough decline inside the window. Past crises do not predict future ones.');
+
+  container.append(tableWrap, caption);
 }
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
@@ -2234,7 +2470,7 @@ function formatEvidenceValue(key, value) {
 
 function renderDecisionAssistant(decision) {
   elements.assistantSummary.textContent = decision.summary;
-  elements.insightList.innerHTML = '';
+  elements.insightList.replaceChildren();
   const fragment = document.createDocumentFragment();
 
   decision.insights.forEach((insight) => {

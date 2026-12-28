@@ -76,19 +76,19 @@ QuantScout is a fully offline static web app that runs every calculation locally
 - Fully deterministic engine using seeded pseudo-random number generation (mulberry32, Box-Muller, Cholesky correlation).
 - Hand-built interactive SVG charts (efficient frontier, Monte Carlo fan, backtest growth, withdrawal cohort fan, regime correlation heatmaps, underwater drawdown curve, rolling window CAGR strip plot).
 - Light and dark theme with responsive layout at 390px and 1280px, WCAG AA text contrast and 1.4.11 border contrast verified.
-- Service worker enables full offline functionality after first visit (quantscout-offline-v13 cache, strictly prefix-scoped cache reads and deletes via caches.open, ignoreSearch query-string handling, waitUntil-guarded cache writes and skipWaiting/clients.claim lifecycle calls, navigation-only offline fallback).
-- 307 unit tests, all passing.
+- Service worker enables full offline functionality after first visit (quantscout-offline-v14 cache, strictly prefix-scoped cache reads and deletes via caches.open, ignoreSearch query-string handling, waitUntil-guarded cache writes and skipWaiting/clients.claim lifecycle calls, navigation-only offline fallback).
+- 310 unit tests, all passing.
 - Automated check script validates syntax, zero em/en dashes, zero absolute home paths, zero external URLs, and DOM ID parity.
 
 ### Verification
 
-- Test count: 307 tests, 307 passed, 0 failed.
+- Test count: 310 tests, 310 passed, 0 failed.
 - Check count: 4 checks passed, 0 errors, 0 warnings.
 - All JavaScript files pass syntax validation.
 - Zero external runtime URLs confirmed by automated scan.
 - Zero em dashes, zero en dashes, zero absolute home paths in tracked files.
 - 0-byte .nojekyll file present for GitHub Pages compatibility.
-- Headless Chromium CDP verified across 6 configurations (390x844, 1280x800, and 320x640, each in light and dark): 0 console errors, 0 page errors, 0 log errors, 0 failed requests, 0px horizontal overflow, zero n/a on first paint and after settle, 0 sub-44px touch targets across 35 to 37 measured interactive elements per config, and the quantscout-offline-v13 service worker active in every config.
+- Headless Chromium CDP verified across 6 configurations (390x844, 1280x800, and 320x700, each in light and dark): 0 console errors, 0 page errors, 0 log errors, 0 failed requests, 0px horizontal overflow, zero n/a on first paint and after settle, 0 sub-44px touch targets across 35 to 37 measured interactive elements per config, and the quantscout-offline-v14 service worker active in every config.
 - Rendered contrast measured in-browser via CDP: minimum text contrast 6.43:1 dark and 4.92:1 light (WCAG AA requires 4.5:1); minimum control border contrast 3.71:1 dark and 3.30:1 light (WCAG 1.4.11 requires 3.0:1).
 
 ### Verified Default-Portfolio Risk Numbers
