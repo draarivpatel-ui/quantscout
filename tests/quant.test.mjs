@@ -108,6 +108,15 @@ import {
   summarizePolicy,
   topWorstEpisodes,
 } from '../src/drawdown-recovery.js';
+import {
+  ROLLING_ASSET_IDS,
+  ROLLING_HORIZONS,
+  buildRollingWindowsCsvRows,
+  portfolioAnnualReturn,
+  rollingWindowAnalysis,
+  rollingWindowReturns,
+  windowDistributionStats,
+} from '../src/rolling-windows.js';
 
 function approximately(actual, expected, tolerance = 1e-9, message) {
   assert.ok(
@@ -1403,7 +1412,7 @@ test('pre-populated assistant summary matches the default decision profile', () 
   assert.equal(match[1], decision.summary);
 });
 
-test('WCAG 1.4.11 border contrast, live status role, and v12 navigation-only SW hold', () => {
+test('WCAG 1.4.11 border contrast, live status role, and v13 navigation-only SW hold', () => {
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
@@ -1445,7 +1454,7 @@ test('WCAG 1.4.11 border contrast, live status role, and v12 navigation-only SW 
     }
   }
   assert.ok(/id="calculationStatus"[^>]*role="status"[^>]*aria-live="polite"/.test(html), 'status pill must expose polite status role');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v12`"), 'SW cache version bumped to v12');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v13`"), 'SW cache version bumped to v13');
   assert.ok(sw.includes("event.request.mode === 'navigate'"), 'SW fallback restricted to navigations');
   assert.ok(sw.includes('ignoreSearch: true'), 'SW cache.match uses ignoreSearch for query-string navigations');
 });
@@ -1811,11 +1820,11 @@ test('buildCsvRows includes CVaR metrics in the key metrics section', () => {
 
 // --- Service worker behavioral tests ---
 
-test('sw.js v12: cache name, waitUntil wrapping, scoped reads, synchronous cache.put guard', () => {
+test('sw.js v13: cache name, waitUntil wrapping, scoped reads, synchronous cache.put guard', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
 
-  // Cache name is v12.
-  assert.ok(sw.includes("`${CACHE_PREFIX}v12`"), 'SW cache name is quantscout-offline-v12');
+  // Cache name is v13.
+  assert.ok(sw.includes("`${CACHE_PREFIX}v13`"), 'SW cache name is quantscout-offline-v13');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v9`"), 'SW no longer references v9');
 
   // skipWaiting is inside install waitUntil chain.
@@ -2425,11 +2434,11 @@ test('v9 comparator is painted synchronously on first paint', () => {
   assert.ok(computeBody.includes('compareExpenseRatioDrag'), 'sync scenario must compute the fee drag');
 });
 
-test('v12 sw.js keeps the cache strictly prefix-scoped to quantscout-offline-', () => {
+test('v13 sw.js keeps the cache strictly prefix-scoped to quantscout-offline-', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   assert.ok(sw.includes("const CACHE_PREFIX = 'quantscout-offline-';"), 'cache prefix must be quantscout-offline-');
   assert.ok(sw.includes('key.startsWith(CACHE_PREFIX)'), 'activate must delete only prefixed caches');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v12`"), 'cache name must be quantscout-offline-v12');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v13`"), 'cache name must be quantscout-offline-v13');
   assert.ok(sw.includes('ignoreSearch: true'), 'ignoreSearch must stay enabled');
   assert.ok(!/caches\.match\(/.test(sw), 'no origin-wide caches.match() calls');
 });
@@ -2722,9 +2731,9 @@ test('v10 print styles keep the withdrawal panel visible and hide the rate selec
   assert.ok(/\.withdrawal-panel \.chart-frame\s*\{[^}]*display:\s*block/.test(printBody), 'print must show the withdrawal chart frame');
 });
 
-test('v12 sw.js precaches src/withdrawal.js under the v12 cache name', () => {
+test('v13 sw.js precaches src/withdrawal.js under the v13 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v12`"), 'cache name must be quantscout-offline-v12');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v13`"), 'cache name must be quantscout-offline-v13');
   assert.ok(sw.includes("'src/withdrawal.js'"), 'sw.js must precache src/withdrawal.js');
 });
 
@@ -3147,9 +3156,9 @@ test('v11 print styles hide the view buttons and export button but keep the matr
   assert.ok(/\.regime-correlation-export[\s\S]*?display:\s*none/.test(printBody), 'print must hide the export button');
 });
 
-test('v12 sw.js precaches src/regime-correlation.js under the v12 cache name', () => {
+test('v13 sw.js precaches src/regime-correlation.js under the v13 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v12`"), 'cache name must be quantscout-offline-v12');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v13`"), 'cache name must be quantscout-offline-v13');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v10`"), 'SW no longer references v10');
   assert.ok(sw.includes("'src/regime-correlation.js'"), 'sw.js must precache src/regime-correlation.js');
   // Existing guarantees still hold.
@@ -3592,10 +3601,10 @@ test('v12 print styles hide the view buttons and export button but keep the pane
   assert.ok(/\.drawdown-export[\s\S]*?display:\s*none/.test(printBody), 'print must hide the drawdown export button');
 });
 
-test('v12 sw.js precaches src/drawdown-recovery.js under the v12 cache name', () => {
+test('v13 sw.js precaches src/drawdown-recovery.js under the v13 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v12`"), 'cache name must be quantscout-offline-v12');
-  assert.ok(!sw.includes("`${CACHE_PREFIX}v11`"), 'SW no longer references v11');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v13`"), 'cache name must be quantscout-offline-v13');
+  assert.ok(!sw.includes("`${CACHE_PREFIX}v12`"), 'SW no longer references v12');
   assert.ok(sw.includes("'src/drawdown-recovery.js'"), 'sw.js must precache src/drawdown-recovery.js');
   // Existing guarantees still hold.
   assert.ok(sw.includes("const CACHE_PREFIX = 'quantscout-offline-';"), 'cache prefix preserved');
@@ -3625,6 +3634,374 @@ test('v12 CITED_RETURNS, quant.js, withdrawal.js, regime-correlation.js, and LIC
   assert.equal(extractCited(quantSource), extractCited(headQuant), 'CITED_RETURNS block must be unchanged');
   // Full file diffs must be empty for the protected files.
   for (const file of ['src/quant.js', 'src/withdrawal.js', 'src/regime-correlation.js', 'LICENSE']) {
+    const diff = execFileSync('git', ['diff', 'HEAD', '--stat', '--', file], { cwd: root, encoding: 'utf8' });
+    assert.equal(diff.trim(), '', `${file} must be unchanged from HEAD`);
+  }
+});
+
+// --- v13: Rolling Multi-Horizon Return & Sequence-of-Returns Risk Distribution Explorer ---
+
+const V13_DEFAULT_WEIGHTS = {
+  usEquities: 32,
+  internationalEquities: 16,
+  treasuryBonds: 24,
+  treasuryBills: 10,
+  gold: 8,
+  realEstateReits: 10,
+};
+
+function v13MappedWeights() {
+  return stressTestWeights(V13_DEFAULT_WEIGHTS);
+}
+
+test('v13 ROLLING_HORIZONS are exactly 5, 10, 20, 30 years', () => {
+  assert.deepEqual([...ROLLING_HORIZONS], [5, 10, 20, 30]);
+});
+
+test('v13 portfolioAnnualReturn computes the weighted sum of cited series for one year', () => {
+  const mapped = v13MappedWeights();
+  // Year index 0 is 1928.
+  let expected = 0;
+  for (const id of ROLLING_ASSET_IDS) {
+    expected += mapped[id] * CITED_RETURNS[id][0];
+  }
+  approximately(portfolioAnnualReturn(mapped, 0), expected, 1e-15);
+  // Year index 97 is 2025.
+  let expectedLast = 0;
+  for (const id of ROLLING_ASSET_IDS) {
+    expectedLast += mapped[id] * CITED_RETURNS[id][97];
+  }
+  approximately(portfolioAnnualReturn(mapped, 97), expectedLast, 1e-15);
+});
+
+test('v13 rollingWindowReturns produces the correct number of windows per horizon', () => {
+  const mapped = v13MappedWeights();
+  const totalYears = CITED_YEARS.length; // 98
+  for (const horizon of ROLLING_HORIZONS) {
+    const windows = rollingWindowReturns(mapped, horizon);
+    assert.equal(windows.length, totalYears - horizon + 1, `horizon ${horizon} window count`);
+  }
+});
+
+test('v13 rollingWindowReturns rejects invalid horizons', () => {
+  const mapped = v13MappedWeights();
+  assert.throws(() => rollingWindowReturns(mapped, 0), RangeError);
+  assert.throws(() => rollingWindowReturns(mapped, -5), RangeError);
+  assert.throws(() => rollingWindowReturns(mapped, 1.5), RangeError);
+  assert.throws(() => rollingWindowReturns(mapped, 999), RangeError);
+});
+
+test('v13 rollingWindowReturns compounds cited returns exactly for each window', () => {
+  const mapped = v13MappedWeights();
+  const horizon = 5;
+  const windows = rollingWindowReturns(mapped, horizon);
+  // Verify the first window (1928-1932) by hand.
+  let growth = 1;
+  for (let offset = 0; offset < horizon; offset += 1) {
+    let annualReturn = 0;
+    for (const id of ROLLING_ASSET_IDS) {
+      annualReturn += mapped[id] * CITED_RETURNS[id][offset];
+    }
+    growth *= 1 + annualReturn;
+  }
+  approximately(windows[0].cumulativeReturn, growth - 1, 1e-12);
+  approximately(windows[0].cagr, growth ** (1 / horizon) - 1, 1e-12);
+  assert.equal(windows[0].startYear, 1928);
+  assert.equal(windows[0].endYear, 1932);
+  // Verify the last window starts at the correct year.
+  const last = windows[windows.length - 1];
+  assert.equal(last.startYear, CITED_YEARS[CITED_YEARS.length - horizon]);
+  assert.equal(last.endYear, CITED_YEARS[CITED_YEARS.length - 1]);
+});
+
+test('v13 rollingWindowReturns window start and end years are contiguous and correct', () => {
+  const mapped = v13MappedWeights();
+  for (const horizon of ROLLING_HORIZONS) {
+    const windows = rollingWindowReturns(mapped, horizon);
+    for (let index = 0; index < windows.length; index += 1) {
+      const window = windows[index];
+      assert.equal(window.startIndex, index);
+      assert.equal(window.startYear, CITED_YEARS[index]);
+      assert.equal(window.endIndex, index + horizon - 1);
+      assert.equal(window.endYear, CITED_YEARS[index + horizon - 1]);
+      assert.equal(window.endYear - window.startYear, horizon - 1);
+    }
+  }
+});
+
+test('v13 windowDistributionStats computes best, worst, median, percentiles, and probLoss', () => {
+  // Hand-built windows with known CAGRs.
+  const windows = [
+    { startIndex: 0, startYear: 2000, endIndex: 4, endYear: 2004, cumulativeReturn: 0.5, cagr: 0.10 },
+    { startIndex: 1, startYear: 2001, endIndex: 5, endYear: 2005, cumulativeReturn: -0.2, cagr: -0.04 },
+    { startIndex: 2, startYear: 2002, endIndex: 6, endYear: 2006, cumulativeReturn: 0.0, cagr: 0.00 },
+    { startIndex: 3, startYear: 2003, endIndex: 7, endYear: 2007, cumulativeReturn: 1.0, cagr: 0.20 },
+    { startIndex: 4, startYear: 2004, endIndex: 8, endYear: 2008, cumulativeReturn: -0.5, cagr: -0.10 },
+  ];
+  const stats = windowDistributionStats(windows);
+  assert.equal(stats.count, 5);
+  assert.equal(stats.best.startYear, 2003);
+  approximately(stats.best.cagr, 0.20, 1e-15);
+  assert.equal(stats.worst.startYear, 2004);
+  approximately(stats.worst.cagr, -0.10, 1e-15);
+  // Median of [-0.10, -0.04, 0.00, 0.10, 0.20] is 0.00.
+  approximately(stats.medianCagr, 0.00, 1e-15);
+  // 2 of 5 windows have negative cumulative return.
+  approximately(stats.probLoss, 0.4, 1e-15);
+  assert.equal(stats.lossCount, 2);
+  // Mean of [-0.10, -0.04, 0.00, 0.10, 0.20] = 0.16 / 5 = 0.032.
+  approximately(stats.meanCagr, 0.032, 1e-15);
+});
+
+test('v13 windowDistributionStats breaks best/worst ties toward the earlier start year', () => {
+  const windows = [
+    { startIndex: 0, startYear: 2000, endIndex: 4, endYear: 2004, cumulativeReturn: 0.5, cagr: 0.10 },
+    { startIndex: 1, startYear: 2001, endIndex: 5, endYear: 2005, cumulativeReturn: 0.5, cagr: 0.10 },
+    { startIndex: 2, startYear: 2002, endIndex: 6, endYear: 2006, cumulativeReturn: -0.2, cagr: -0.04 },
+    { startIndex: 3, startYear: 2003, endIndex: 7, endYear: 2007, cumulativeReturn: -0.2, cagr: -0.04 },
+  ];
+  const stats = windowDistributionStats(windows);
+  assert.equal(stats.best.startYear, 2000);
+  assert.equal(stats.worst.startYear, 2002);
+});
+
+test('v13 windowDistributionStats rejects an empty array', () => {
+  assert.throws(() => windowDistributionStats([]), RangeError);
+});
+
+test('v13 rollingWindowAnalysis returns all four horizons with correct structure', () => {
+  const analysis = rollingWindowAnalysis(V13_DEFAULT_WEIGHTS);
+  assert.equal(analysis.firstYear, 1928);
+  assert.equal(analysis.lastYear, 2025);
+  assert.equal(analysis.yearCount, 98);
+  for (const horizon of ROLLING_HORIZONS) {
+    const data = analysis.horizons[horizon];
+    assert.ok(data, `horizon ${horizon} present`);
+    assert.equal(data.horizon, horizon);
+    assert.equal(data.windows.length, 98 - horizon + 1);
+    assert.equal(data.stats.count, data.windows.length);
+    assert.ok(Number.isFinite(data.stats.best.cagr));
+    assert.ok(Number.isFinite(data.stats.worst.cagr));
+    assert.ok(Number.isFinite(data.stats.medianCagr));
+    assert.ok(Number.isFinite(data.stats.p10Cagr));
+    assert.ok(Number.isFinite(data.stats.p90Cagr));
+    assert.ok(data.stats.probLoss >= 0 && data.stats.probLoss <= 1);
+  }
+  // Mapped allocation folds six assets onto four cited series.
+  approximately(analysis.mappedAllocation.usEquities, 0.58, 1e-12);
+  approximately(analysis.mappedAllocation.treasuryBonds, 0.24, 1e-12);
+  approximately(analysis.mappedAllocation.treasuryBills, 0.10, 1e-12);
+  approximately(analysis.mappedAllocation.gold, 0.08, 1e-12);
+});
+
+test('v13 rollingWindowAnalysis is deterministic across repeated calls', () => {
+  const first = rollingWindowAnalysis(V13_DEFAULT_WEIGHTS);
+  const second = rollingWindowAnalysis(V13_DEFAULT_WEIGHTS);
+  for (const horizon of ROLLING_HORIZONS) {
+    assert.deepEqual(
+      first.horizons[horizon].windows.map((w) => w.cagr),
+      second.horizons[horizon].windows.map((w) => w.cagr),
+    );
+    approximately(first.horizons[horizon].stats.medianCagr, second.horizons[horizon].stats.medianCagr, 1e-15);
+    assert.equal(first.horizons[horizon].stats.best.startYear, second.horizons[horizon].stats.best.startYear);
+    assert.equal(first.horizons[horizon].stats.worst.startYear, second.horizons[horizon].stats.worst.startYear);
+  }
+});
+
+test('v13 rolling window CAGRs match an independent brute-force scan of CITED_RETURNS', () => {
+  const analysis = rollingWindowAnalysis(V13_DEFAULT_WEIGHTS);
+  const mapped = analysis.mappedAllocation;
+  const horizon = 10;
+  const windows = analysis.horizons[horizon].windows;
+
+  // Independent brute-force: for each start index, compound by hand.
+  for (let startIndex = 0; startIndex < windows.length; startIndex += 1) {
+    let growth = 1;
+    for (let offset = 0; offset < horizon; offset += 1) {
+      let annualReturn = 0;
+      for (const id of ROLLING_ASSET_IDS) {
+        annualReturn += mapped[id] * CITED_RETURNS[id][startIndex + offset];
+      }
+      growth *= 1 + annualReturn;
+    }
+    approximately(windows[startIndex].cagr, growth ** (1 / horizon) - 1, 1e-12, `window ${startIndex} CAGR`);
+    approximately(windows[startIndex].cumulativeReturn, growth - 1, 1e-12, `window ${startIndex} cumulative`);
+  }
+});
+
+test('v13 best window CAGR is the maximum across all windows for each horizon', () => {
+  const analysis = rollingWindowAnalysis(V13_DEFAULT_WEIGHTS);
+  for (const horizon of ROLLING_HORIZONS) {
+    const { windows, stats } = analysis.horizons[horizon];
+    const maxCagr = Math.max(...windows.map((w) => w.cagr));
+    const minCagr = Math.min(...windows.map((w) => w.cagr));
+    approximately(stats.best.cagr, maxCagr, 1e-15);
+    approximately(stats.worst.cagr, minCagr, 1e-15);
+    // Best CAGR >= median >= worst CAGR.
+    assert.ok(stats.best.cagr >= stats.medianCagr);
+    assert.ok(stats.medianCagr >= stats.worst.cagr);
+    // P90 >= median >= P10.
+    assert.ok(stats.p90Cagr >= stats.medianCagr);
+    assert.ok(stats.medianCagr >= stats.p10Cagr);
+  }
+});
+
+test('v13 probability of loss matches a direct count of negative windows', () => {
+  const analysis = rollingWindowAnalysis(V13_DEFAULT_WEIGHTS);
+  for (const horizon of ROLLING_HORIZONS) {
+    const { windows, stats } = analysis.horizons[horizon];
+    const lossCount = windows.filter((w) => w.cumulativeReturn < 0).length;
+    assert.equal(stats.lossCount, lossCount);
+    approximately(stats.probLoss, lossCount / windows.length, 1e-15);
+  }
+});
+
+test('v13 buildRollingWindowsCsvRows includes all horizons and window data', () => {
+  const analysis = rollingWindowAnalysis(V13_DEFAULT_WEIGHTS);
+  const rows = buildRollingWindowsCsvRows(analysis, csvCell);
+  const flat = rows.flat().map(String);
+  assert.ok(flat.includes('QuantScout rolling multi-horizon return and sequence-of-returns risk distribution explorer'));
+  for (const horizon of ROLLING_HORIZONS) {
+    assert.ok(flat.some((cell) => cell.startsWith(`${horizon}-year rolling windows`)), `horizon ${horizon} header`);
+  }
+  assert.ok(flat.includes('Best CAGR'));
+  assert.ok(flat.includes('Worst CAGR'));
+  assert.ok(flat.includes('Median CAGR'));
+  assert.ok(flat.includes('Probability of loss'));
+  assert.ok(flat.includes('Start year'));
+  assert.ok(flat.includes('CAGR'));
+});
+
+test('v13 CSV export is OWASP-safe: no formula-trigger cells at line start', () => {
+  const analysis = rollingWindowAnalysis(V13_DEFAULT_WEIGHTS);
+  const rows = buildRollingWindowsCsvRows(analysis, csvCell);
+  const csv = toCsv(rows);
+  assert.ok(!/^[=+@]/m.test(csv), 'CSV must not contain raw formula-trigger cells at line start');
+  // csvCell neutralizes every OWASP formula-trigger leading character in text cells.
+  assert.equal(csvCell('=cmd|calc'), "'=cmd|calc");
+  assert.equal(csvCell('+sum(A1)'), "'+sum(A1)");
+  assert.equal(csvCell('-2+3'), "'-2+3");
+  assert.equal(csvCell('@run'), "'@run");
+  // Real finite numbers (including negatives) pass through unchanged.
+  assert.equal(csvCell(-0.0396), '-0.0396');
+  assert.equal(csvCell(0.5), '0.5');
+  assert.equal(csvCell(42), '42');
+});
+
+test('v13 zero innerHTML, outerHTML, insertAdjacentHTML, document.write, and Math.random in rolling-windows module', () => {
+  const module = readFileSync(new URL('../src/rolling-windows.js', import.meta.url), 'utf8');
+  assert.ok(!module.includes('innerHTML'), 'rolling-windows.js must not use innerHTML');
+  assert.ok(!module.includes('outerHTML'), 'rolling-windows.js must not use outerHTML');
+  assert.ok(!module.includes('insertAdjacentHTML'), 'rolling-windows.js must not use insertAdjacentHTML');
+  assert.ok(!module.includes('document.write'), 'rolling-windows.js must not use document.write');
+  assert.ok(!module.includes('Math.random'), 'rolling-windows.js must not use Math.random');
+});
+
+test('v13 rolling windows panel markup exists and render path uses safe DOM APIs only', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  assert.ok(/id="rollingWindowsResults"/.test(html), 'index.html must contain #rollingWindowsResults');
+  assert.ok(/id="rollingWindowsTitle"/.test(html), 'index.html must contain the rolling windows heading');
+  assert.ok(/id="rollingWindowsViewButtons"/.test(html), 'index.html must contain #rollingWindowsViewButtons');
+  assert.ok(/id="rollingWindowsSamplePill"/.test(html), 'index.html must contain #rollingWindowsSamplePill');
+  assert.ok(/id="exportRollingWindowsCsv"/.test(html), 'index.html must contain #exportRollingWindowsCsv');
+  assert.ok(app.includes("querySelector('#rollingWindowsResults')"), 'app.js must look up #rollingWindowsResults');
+  assert.ok(app.includes("querySelector('#rollingWindowsViewButtons')"), 'app.js must look up #rollingWindowsViewButtons');
+  assert.ok(app.includes("querySelector('#exportRollingWindowsCsv')"), 'app.js must look up #exportRollingWindowsCsv');
+
+  // The rolling windows render path must avoid every raw HTML injection sink.
+  const start = app.indexOf('function renderRollingWindowsExplorer(sync) {');
+  const end = app.indexOf('function exportRollingWindowsCsv()');
+  assert.ok(start !== -1 && end > start, 'rolling windows render path found in app.js');
+  const renderPath = app.slice(start, end);
+  assert.ok(!renderPath.includes('innerHTML'), 'rolling windows render path must not use innerHTML');
+  assert.ok(!renderPath.includes('outerHTML'), 'rolling windows render path must not use outerHTML');
+  assert.ok(!renderPath.includes('insertAdjacentHTML'), 'rolling windows render path must not use insertAdjacentHTML');
+  assert.ok(!renderPath.includes('document.write'), 'rolling windows render path must not use document.write');
+  assert.ok(renderPath.includes('createElement') || renderPath.includes('htmlElement('), 'rolling windows render path must use createElement');
+  assert.ok(renderPath.includes('textContent'), 'rolling windows render path must set text via textContent');
+
+  // Also check the chart renderer and button builder.
+  for (const fnName of ['renderRollingWindowsChart', 'buildRollingWindowsViewButtons']) {
+    const fnStart = app.indexOf(`function ${fnName}(`);
+    assert.ok(fnStart !== -1, `${fnName} found in app.js`);
+    const nextFn = app.slice(fnStart + 1).search(/\nfunction \w/);
+    const body = nextFn === -1 ? app.slice(fnStart) : app.slice(fnStart, fnStart + 1 + nextFn);
+    assert.ok(!body.includes('innerHTML'), `${fnName} must not use innerHTML`);
+    assert.ok(!body.includes('outerHTML'), `${fnName} must not use outerHTML`);
+    assert.ok(!body.includes('insertAdjacentHTML'), `${fnName} must not use insertAdjacentHTML`);
+  }
+});
+
+test('v13 rolling windows explorer is painted synchronously on first paint', () => {
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  const paintStart = app.indexOf('function paintSyncScenario(sync) {');
+  const paintEnd = app.indexOf('\n}', paintStart);
+  const paintBody = app.slice(paintStart, paintEnd);
+  assert.ok(paintBody.includes('renderRollingWindowsExplorer(sync)'), 'paintSyncScenario must paint the rolling windows explorer');
+  const computeStart = app.indexOf('function computeSyncScenario(inputs, weights) {');
+  const computeEnd = app.indexOf('\n}', computeStart);
+  const computeBody = app.slice(computeStart, computeEnd);
+  assert.ok(computeBody.includes('rollingWindowAnalysis'), 'sync scenario must compute the rolling window analysis');
+});
+
+test('v13 beforeprint listener re-renders the rolling windows explorer', () => {
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  assert.ok(app.includes("addEventListener('beforeprint'"), 'app.js must listen for beforeprint');
+  const start = app.indexOf("addEventListener('beforeprint'");
+  const end = app.indexOf('});', start);
+  const listenerBody = app.slice(start, end);
+  assert.ok(listenerBody.includes('renderRollingWindowsExplorer'), 'beforeprint must re-render the rolling windows explorer');
+  assert.ok(listenerBody.includes('renderDrawdownAnalyzer'), 'beforeprint must still re-render the drawdown analyzer');
+  assert.ok(listenerBody.includes('renderWithdrawalSimulator'), 'beforeprint must still re-render the withdrawal simulator');
+  assert.ok(listenerBody.includes('renderRegimeCorrelation'), 'beforeprint must still re-render the regime correlation panel');
+});
+
+test('v13 rolling windows view buttons meet the 44px minimum touch target', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const buttonBlock = /\.rolling-windows-view-button\s*\{([\s\S]*?)\}/.exec(css);
+  assert.ok(buttonBlock, 'rolling-windows-view-button block found in styles.css');
+  assert.ok(/min-width:\s*44px/.test(buttonBlock[1]), 'rolling windows view button needs min-width: 44px');
+  assert.ok(/min-height:\s*44px/.test(buttonBlock[1]), 'rolling windows view button needs min-height: 44px');
+});
+
+test('v13 print styles hide the view buttons and export button but keep the panel content', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const printStart = css.indexOf('@media print');
+  assert.ok(printStart !== -1, 'print media query found');
+  const printBody = css.slice(printStart);
+  assert.ok(/\.rolling-windows-view-buttons[\s\S]*?display:\s*none/.test(printBody), 'print must hide the rolling windows view buttons');
+  assert.ok(/\.rolling-windows-export[\s\S]*?display:\s*none/.test(printBody), 'print must hide the rolling windows export button');
+});
+
+test('v13 sw.js precaches src/rolling-windows.js under the v13 cache name', () => {
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v13`"), 'cache name must be quantscout-offline-v13');
+  assert.ok(!sw.includes("`${CACHE_PREFIX}v12`"), 'SW no longer references v12');
+  assert.ok(sw.includes("'src/rolling-windows.js'"), 'sw.js must precache src/rolling-windows.js');
+  // Existing guarantees still hold.
+  assert.ok(sw.includes("const CACHE_PREFIX = 'quantscout-offline-';"), 'cache prefix preserved');
+  assert.ok(sw.includes('key.startsWith(CACHE_PREFIX)'), 'activate must delete only prefixed caches');
+  assert.ok(sw.includes('ignoreSearch: true'), 'ignoreSearch must stay enabled');
+  assert.ok(!/caches\.match\(/.test(sw), 'no origin-wide caches.match() calls');
+  assert.ok(sw.includes("mode === 'navigate'"), 'navigation-only mode check present');
+  assert.ok(sw.includes('skipWaiting()'), 'skipWaiting preserved');
+  assert.ok(sw.includes('clients.claim()'), 'clients.claim preserved');
+});
+
+test('v13 CITED_RETURNS, quant.js, withdrawal.js, regime-correlation.js, drawdown-recovery.js, and LICENSE are unchanged from HEAD', () => {
+  const root = new URL('..', import.meta.url);
+  // CITED_RETURNS block in quant.js
+  const quantSource = readFileSync(new URL('../src/quant.js', import.meta.url), 'utf8');
+  const headQuant = execFileSync('git', ['show', 'HEAD:src/quant.js'], { cwd: root, encoding: 'utf8' });
+  const extractCited = (src) => {
+    const start = src.indexOf('export const CITED_RETURNS');
+    const end = src.indexOf('});', start);
+    return src.slice(start, end);
+  };
+  assert.equal(extractCited(quantSource), extractCited(headQuant), 'CITED_RETURNS block must be unchanged');
+  // Full file diffs must be empty for the protected files.
+  for (const file of ['src/quant.js', 'src/withdrawal.js', 'src/regime-correlation.js', 'src/drawdown-recovery.js', 'LICENSE']) {
     const diff = execFileSync('git', ['diff', 'HEAD', '--stat', '--', file], { cwd: root, encoding: 'utf8' });
     assert.equal(diff.trim(), '', `${file} must be unchanged from HEAD`);
   }

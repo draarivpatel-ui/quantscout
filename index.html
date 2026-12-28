@@ -372,6 +372,23 @@
         </div>
       </section>
 
+      <section class="panel rolling-windows-panel" aria-labelledby="rollingWindowsTitle">
+        <div class="panel-heading">
+          <div>
+            <h2 id="rollingWindowsTitle">Rolling multi-horizon return and sequence-of-returns risk explorer</h2>
+          </div>
+          <span class="status-pill" id="rollingWindowsSamplePill">1928-2025 cited returns</span>
+        </div>
+        <div class="rolling-windows-view-buttons" role="group" aria-labelledby="rollingWindowsViewLabel">
+          <span id="rollingWindowsViewLabel">Horizon</span>
+          <div class="rolling-windows-buttons" id="rollingWindowsViewButtons"></div>
+        </div>
+        <div id="rollingWindowsResults"></div>
+        <div class="rolling-windows-export">
+          <button class="button button-secondary" id="exportRollingWindowsCsv" type="button">Download rolling windows CSV</button>
+        </div>
+      </section>
+
       <section class="panel export-panel" aria-labelledby="exportTitle">
         <div class="panel-heading">
           <div>

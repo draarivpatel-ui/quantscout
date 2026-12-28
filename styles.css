@@ -1874,6 +1874,169 @@ input[type="range"] {
   font-weight: 800;
 }
 
+.rolling-windows-panel {
+  margin-top: 1.2rem;
+}
+
+.rolling-windows-view-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.75rem 0 1rem;
+}
+
+.rolling-windows-view-buttons > span {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 800;
+}
+
+.rolling-windows-buttons {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.rolling-windows-view-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 0.88rem;
+  font-weight: 800;
+  transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
+}
+
+.rolling-windows-view-button:hover {
+  border-color: var(--accent);
+}
+
+.rolling-windows-view-button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.rolling-windows-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.75rem;
+  margin: 0.75rem 0 1rem;
+}
+
+.rolling-windows-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-strong);
+}
+
+.rolling-windows-card-label {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.rolling-windows-card-value {
+  font-family: var(--font-mono);
+  font-size: 1.35rem;
+  color: var(--text);
+}
+
+.rolling-windows-card-note {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.rolling-windows-chart-frame {
+  margin: 0.75rem 0;
+}
+
+.rolling-windows-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.rolling-windows-axis {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.rolling-windows-zero-line {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+
+.rolling-windows-median-line {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 3;
+}
+
+.rolling-windows-tick-label {
+  fill: var(--text-muted);
+  font-size: 11px;
+  font-family: var(--font-mono);
+}
+
+.rolling-windows-axis-label {
+  fill: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.rolling-windows-dot {
+  fill: var(--accent);
+  opacity: 0.55;
+}
+
+.rolling-windows-dot.best {
+  fill: var(--positive, var(--accent));
+  opacity: 1;
+}
+
+.rolling-windows-dot.worst {
+  fill: var(--warning);
+  opacity: 1;
+}
+
+.rolling-windows-summary {
+  margin: 0.75rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+.rolling-windows-disclaimer {
+  margin: 0.5rem 0 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid color-mix(in srgb, var(--warning) 42%, transparent);
+  border-radius: var(--radius-sm);
+  background: var(--warning-soft);
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.rolling-windows-export {
+  margin-top: 1rem;
+}
+
 @media (max-width: 980px) {
   .studio-grid,
   .charts-grid,
@@ -2281,6 +2444,80 @@ input[type="range"] {
   }
 
   .drawdown-disclaimer {
+    border: 1px solid #999;
+    background: white;
+    color: #333;
+  }
+
+  .rolling-windows-view-buttons,
+  .rolling-windows-export {
+    display: none;
+  }
+
+  .rolling-windows-card-grid {
+    gap: 0.4rem;
+  }
+
+  .rolling-windows-card {
+    padding: 0.5rem;
+    border: 1px solid #999;
+    border-radius: 0;
+    background: white;
+    break-inside: avoid;
+  }
+
+  .rolling-windows-card-value {
+    color: black;
+  }
+
+  .rolling-windows-card-label,
+  .rolling-windows-card-note,
+  .rolling-windows-summary {
+    color: #333;
+  }
+
+  .rolling-windows-panel .chart-frame {
+    display: block;
+    min-height: 0;
+    border: 1px solid #999;
+    border-radius: 0;
+    background: white;
+    break-inside: avoid;
+  }
+
+  .rolling-windows-axis {
+    stroke: #999;
+  }
+
+  .rolling-windows-zero-line {
+    stroke: #999;
+  }
+
+  .rolling-windows-median-line {
+    stroke: #1a5fb4;
+  }
+
+  .rolling-windows-tick-label,
+  .rolling-windows-axis-label {
+    fill: #333;
+  }
+
+  .rolling-windows-dot {
+    fill: #1a5fb4;
+    opacity: 0.55;
+  }
+
+  .rolling-windows-dot.best {
+    fill: #1a5fb4;
+    opacity: 1;
+  }
+
+  .rolling-windows-dot.worst {
+    fill: #b91c1c;
+    opacity: 1;
+  }
+
+  .rolling-windows-disclaimer {
     border: 1px solid #999;
     background: white;
     color: #333;

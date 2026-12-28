@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'quantscout-offline-';
-const CACHE_NAME = `${CACHE_PREFIX}v12`;
+const CACHE_NAME = `${CACHE_PREFIX}v13`;
 const CORE_ASSETS = [
   './',
   'index.html',
@@ -10,6 +10,7 @@ const CORE_ASSETS = [
   'src/regime-correlation.js',
   'src/withdrawal.js',
   'src/drawdown-recovery.js',
+  'src/rolling-windows.js',
   'manifest.webmanifest',
   'icon.svg',
 ];

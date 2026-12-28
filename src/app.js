@@ -52,6 +52,11 @@ import {
   buildDrawdownRecoveryCsvRows,
   drawdownRecoveryAnalysis,
 } from './drawdown-recovery.js';
+import {
+  ROLLING_HORIZONS,
+  buildRollingWindowsCsvRows,
+  rollingWindowAnalysis,
+} from './rolling-windows.js';
 
 const MONTE_CARLO_SEED = 20270110;
 const MONTE_CARLO_PATHS = 1000;
@@ -160,14 +165,18 @@ const PRESETS = [
 const REGIME_CORRELATION_VIEWS = Object.freeze(['calm', 'stress', 'shift']);
 const DRAWDOWN_VIEWS = Object.freeze(['curve', 'episodes', 'compare']);
 
+const ROLLING_WINDOW_VIEWS = Object.freeze([5, 10, 20, 30]);
+
 const state = {
   allocation: { ...DEFAULT_ALLOCATION },
   selectedPreset: 'balanced-builder',
   withdrawalRate: DEFAULT_WITHDRAWAL_RATE,
   regimeCorrelationView: 'calm',
   drawdownView: 'curve',
+  rollingWindowsView: 20,
   latestRegimeCorrelation: null,
   latestDrawdownAnalysis: null,
+  latestRollingWindowAnalysis: null,
   renderTimer: null,
   renderController: null,
   renderVersion: 0,
@@ -209,6 +218,10 @@ const elements = {
   drawdownResults: document.querySelector('#drawdownResults'),
   drawdownSamplePill: document.querySelector('#drawdownSamplePill'),
   exportDrawdownCsv: document.querySelector('#exportDrawdownCsv'),
+  rollingWindowsViewButtons: document.querySelector('#rollingWindowsViewButtons'),
+  rollingWindowsResults: document.querySelector('#rollingWindowsResults'),
+  rollingWindowsSamplePill: document.querySelector('#rollingWindowsSamplePill'),
+  exportRollingWindowsCsv: document.querySelector('#exportRollingWindowsCsv'),
   verdictSharpe: document.querySelector('#verdictSharpe'),
   verdictExpectedReturn: document.querySelector('#verdictExpectedReturn'),
   verdictRealReturn: document.querySelector('#verdictRealReturn'),
@@ -524,6 +537,7 @@ function computeSyncScenario(inputs, weights) {
   const withdrawalComparison = compareWithdrawalRates(weights);
   const regimeCorrelation = regimeCorrelationBreakdown(weights);
   const drawdownAnalysis = drawdownRecoveryAnalysis(weights);
+  const rollingWindowAnalysisResult = rollingWindowAnalysis(weights);
   return {
     inputs,
     weights,
@@ -542,6 +556,7 @@ function computeSyncScenario(inputs, weights) {
     withdrawalComparison,
     regimeCorrelation,
     drawdownAnalysis,
+    rollingWindowAnalysis: rollingWindowAnalysisResult,
   };
 }
 
@@ -611,6 +626,7 @@ function paintSyncScenario(sync) {
   renderWithdrawalSimulator(sync);
   renderRegimeCorrelation(sync);
   renderDrawdownAnalyzer(sync);
+  renderRollingWindowsExplorer(sync);
   elements.riskToleranceOutput.textContent =
     `${sync.inputs.riskTolerance} / 10 · ${riskToleranceLabel(sync.inputs.riskTolerance)}`;
 }
@@ -1909,6 +1925,294 @@ function exportDrawdownCsv() {
   );
 }
 
+const ROLLING_WINDOW_VIEW_LABELS = Object.freeze({
+  5: '5Y',
+  10: '10Y',
+  20: '20Y',
+  30: '30Y',
+});
+
+/**
+ * Build the four rolling-window horizon selector buttons. Each button is at
+ * least 44 by 44 pixels for touch accessibility and uses aria-pressed for
+ * the active state.
+ */
+function buildRollingWindowsViewButtons() {
+  const fragment = document.createDocumentFragment();
+  for (const horizon of ROLLING_WINDOW_VIEWS) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'rolling-windows-view-button';
+    button.dataset.horizon = String(horizon);
+    button.textContent = ROLLING_WINDOW_VIEW_LABELS[horizon];
+    button.setAttribute('aria-pressed', String(horizon === state.rollingWindowsView));
+    button.addEventListener('click', () => {
+      state.rollingWindowsView = horizon;
+      updateRollingWindowsViewButtons();
+      if (state.latestRollingWindowAnalysis) {
+        renderRollingWindowsExplorer({ rollingWindowAnalysis: state.latestRollingWindowAnalysis });
+      }
+    });
+    fragment.append(button);
+  }
+  elements.rollingWindowsViewButtons.append(fragment);
+}
+
+function updateRollingWindowsViewButtons() {
+  elements.rollingWindowsViewButtons.querySelectorAll('.rolling-windows-view-button').forEach((button) => {
+    button.setAttribute('aria-pressed', String(Number(button.dataset.horizon) === state.rollingWindowsView));
+  });
+}
+
+function rollingWindowsCard(label, value, note) {
+  const card = htmlElement('div', 'rolling-windows-card');
+  card.append(
+    htmlElement('span', 'rolling-windows-card-label', label),
+    htmlElement('strong', 'rolling-windows-card-value', value),
+    htmlElement('small', 'rolling-windows-card-note', note),
+  );
+  return card;
+}
+
+/**
+ * Render the SVG strip plot showing every rolling-window CAGR for the
+ * selected horizon. Each dot is one window, positioned by start year on the
+ * x-axis and CAGR on the y-axis. Built entirely with createElementNS and
+ * textContent.
+ */
+function renderRollingWindowsChart(horizonData, container) {
+  const { windows, stats } = horizonData;
+  const width = 720;
+  const height = 280;
+  const margin = { top: 20, right: 20, bottom: 40, left: 60 };
+  const innerWidth = width - margin.left - margin.right;
+  const innerHeight = height - margin.top - margin.bottom;
+
+  const cagrs = windows.map((w) => w.cagr);
+  const minCagr = Math.min(...cagrs, 0);
+  const maxCagr = Math.max(...cagrs, 0);
+  const range = maxCagr - minCagr || 1;
+  const paddedMin = minCagr - range * 0.05;
+  const paddedMax = maxCagr + range * 0.05;
+
+  const xScale = (index) =>
+    margin.left + (index / Math.max(1, windows.length - 1)) * innerWidth;
+  const yScale = (cagr) =>
+    margin.top + (1 - (cagr - paddedMin) / (paddedMax - paddedMin)) * innerHeight;
+
+  const svg = svgElement('svg', {
+    viewBox: `0 0 ${width} ${height}`,
+    role: 'img',
+    'aria-label': `${horizonData.horizon}-year rolling window CAGR distribution`,
+    class: 'rolling-windows-chart',
+  });
+  svg.append(
+    svgElement('title', { id: 'rollingWindowsSvgTitle' }, `${horizonData.horizon}-year rolling window CAGR distribution`),
+  );
+
+  // Zero line.
+  if (paddedMin < 0 && paddedMax > 0) {
+    const zeroY = yScale(0);
+    svg.append(svgElement('line', {
+      x1: margin.left,
+      y1: zeroY,
+      x2: width - margin.right,
+      y2: zeroY,
+      class: 'rolling-windows-zero-line',
+    }));
+  }
+
+  // Median line.
+  const medianY = yScale(stats.medianCagr);
+  svg.append(svgElement('line', {
+    x1: margin.left,
+    y1: medianY,
+    x2: width - margin.right,
+    y2: medianY,
+    class: 'rolling-windows-median-line',
+  }));
+
+  // Axis lines.
+  svg.append(
+    svgElement('line', {
+      x1: margin.left,
+      y1: margin.top,
+      x2: margin.left,
+      y2: height - margin.bottom,
+      class: 'rolling-windows-axis',
+    }),
+    svgElement('line', {
+      x1: margin.left,
+      y1: height - margin.bottom,
+      x2: width - margin.right,
+      y2: height - margin.bottom,
+      class: 'rolling-windows-axis',
+    }),
+  );
+
+  // Y-axis tick labels.
+  const tickCount = 5;
+  for (let tick = 0; tick <= tickCount; tick += 1) {
+    const value = paddedMin + (tick / tickCount) * (paddedMax - paddedMin);
+    const y = yScale(value);
+    svg.append(
+      svgElement('line', {
+        x1: margin.left - 4,
+        y1: y,
+        x2: margin.left,
+        y2: y,
+        class: 'rolling-windows-axis',
+      }),
+      svgElement('text', {
+        x: margin.left - 8,
+        y: y + 4,
+        'text-anchor': 'end',
+        class: 'rolling-windows-tick-label',
+      }, `${(value * 100).toFixed(0)}%`),
+    );
+  }
+
+  // X-axis tick labels (first, middle, last start year).
+  const xTickIndices = [0, Math.floor((windows.length - 1) / 2), windows.length - 1];
+  for (const index of xTickIndices) {
+    if (index < 0 || index >= windows.length) continue;
+    const x = xScale(index);
+    svg.append(
+      svgElement('text', {
+        x,
+        y: height - margin.bottom + 20,
+        'text-anchor': 'middle',
+        class: 'rolling-windows-tick-label',
+      }, String(windows[index].startYear)),
+    );
+  }
+
+  // One dot per window.
+  for (let index = 0; index < windows.length; index += 1) {
+    const window = windows[index];
+    const isWorst = window === stats.worst;
+    const isBest = window === stats.best;
+    let dotClass = 'rolling-windows-dot';
+    if (isWorst) dotClass += ' worst';
+    if (isBest) dotClass += ' best';
+    svg.append(svgElement('circle', {
+      cx: xScale(index),
+      cy: yScale(window.cagr),
+      r: isWorst || isBest ? 5 : 3,
+      class: dotClass,
+    }));
+  }
+
+  // Axis labels.
+  svg.append(
+    svgElement('text', {
+      x: margin.left + innerWidth / 2,
+      y: height - 4,
+      'text-anchor': 'middle',
+      class: 'rolling-windows-axis-label',
+    }, 'Window start year'),
+    svgElement('text', {
+      x: 14,
+      y: margin.top + innerHeight / 2,
+      'text-anchor': 'middle',
+      class: 'rolling-windows-axis-label',
+      transform: `rotate(-90 14 ${margin.top + innerHeight / 2})`,
+    }, 'CAGR'),
+  );
+
+  const frame = htmlElement('div', 'chart-frame rolling-windows-chart-frame');
+  frame.append(svg);
+  container.append(frame);
+}
+
+/**
+ * v13 rolling multi-horizon return and sequence-of-returns risk distribution
+ * explorer. Built entirely with createElement, createElementNS and
+ * textContent rather than any raw HTML parsing sink. Every number is computed
+ * from the bundled CITED_RETURNS table by rollingWindowAnalysis, with nothing
+ * simulated or fabricated.
+ */
+function renderRollingWindowsExplorer(sync) {
+  const analysis = sync.rollingWindowAnalysis;
+  state.latestRollingWindowAnalysis = analysis;
+  const container = elements.rollingWindowsResults;
+  container.replaceChildren();
+
+  elements.rollingWindowsSamplePill.textContent =
+    `${analysis.firstYear}-${analysis.lastYear} · ${analysis.yearCount} years`;
+
+  const horizon = state.rollingWindowsView;
+  const horizonData = analysis.horizons[horizon];
+  const { stats } = horizonData;
+
+  // Summary cards row.
+  const cardGrid = htmlElement('div', 'rolling-windows-card-grid');
+  cardGrid.append(
+    rollingWindowsCard(
+      'Best window',
+      formatPercent(stats.best.cagr, 2),
+      `${stats.best.startYear} to ${stats.best.endYear}`,
+    ),
+    rollingWindowsCard(
+      'Median window',
+      formatPercent(stats.medianCagr, 2),
+      `${stats.count} rolling ${horizon}-year windows`,
+    ),
+    rollingWindowsCard(
+      '10th percentile',
+      formatPercent(stats.p10Cagr, 2),
+      '1 in 10 windows did worse',
+    ),
+    rollingWindowsCard(
+      'Worst window',
+      formatPercent(stats.worst.cagr, 2),
+      `${stats.worst.startYear} to ${stats.worst.endYear}`,
+    ),
+    rollingWindowsCard(
+      'Probability of loss',
+      formatPercent(stats.probLoss, 1),
+      `${stats.lossCount} of ${stats.count} windows negative`,
+    ),
+    rollingWindowsCard(
+      'Best to worst spread',
+      formatPercent(stats.best.cagr - stats.worst.cagr, 1),
+      'sequence-of-returns gap',
+    ),
+  );
+  container.append(cardGrid);
+
+  // SVG strip plot.
+  renderRollingWindowsChart(horizonData, container);
+
+  // Narrative summary.
+  const summary = htmlElement('p', 'rolling-windows-summary');
+  summary.textContent =
+    `Sliding a ${horizon}-year window one year at a time across the cited ${analysis.firstYear} to ${analysis.lastYear} annual returns gives ${stats.count} overlapping windows for the current allocation. `
+    + `The best window starts in ${stats.best.startYear} and compounds at ${formatPercent(stats.best.cagr, 2)} a year; the worst starts in ${stats.worst.startYear} at ${formatPercent(stats.worst.cagr, 2)}. `
+    + `The median window returned ${formatPercent(stats.medianCagr, 2)} annualized, the 10th percentile ${formatPercent(stats.p10Cagr, 2)}, and ${formatPercent(stats.probLoss, 1)} of windows lost money over the full ${horizon} years. `
+    + `The gap between the best and worst start years is ${formatPercent(stats.best.cagr - stats.worst.cagr, 1)} annualized, which is the sequence-of-returns risk that a single expected-return number hides. `
+    + 'Every window is computed directly from the cited return table. Past rolling returns do not predict future ones.';
+  container.append(summary);
+
+  const disclaimer = htmlElement('p', 'rolling-windows-disclaimer');
+  disclaimer.textContent =
+    'Historical analysis only. Every value is computed from the bundled cited 1928-2025 annual return table. The six-asset portfolio is mapped onto the four cited series (international equities and REITs use the S&P 500). Annual rebalancing resets weights each year. Overlapping windows are not independent observations. This is not financial advice, a recommendation, or a prediction.';
+  container.append(disclaimer);
+}
+
+/**
+ * Export the rolling window analysis as an OWASP-safe CSV file.
+ */
+function exportRollingWindowsCsv() {
+  if (!state.latestRollingWindowAnalysis) return;
+  const rows = buildRollingWindowsCsvRows(state.latestRollingWindowAnalysis, csvCell);
+  downloadFile(
+    'quantscout-rolling-windows.csv',
+    toCsv(rows),
+    'text/csv',
+  );
+}
+
 function renderAssumptionNote() {
   const stocks = ASSET_CLASSES.find((asset) => asset.id === 'usEquities');
   const longRun = citedReturnSummary('usEquities');
@@ -2356,15 +2660,17 @@ function initializeEvents() {
 
   elements.exportRegimeCorrelationCsv.addEventListener('click', exportRegimeCorrelationCsv);
   elements.exportDrawdownCsv.addEventListener('click', exportDrawdownCsv);
+  elements.exportRollingWindowsCsv.addEventListener('click', exportRollingWindowsCsv);
 
-  // Re-render the withdrawal simulator, regime correlation panel, and
-  // drawdown analyzer before native print (Cmd+P) so the print memo always
-  // reflects current inputs.
+  // Re-render the withdrawal simulator, regime correlation panel, drawdown
+  // analyzer, and rolling windows explorer before native print (Cmd+P) so the
+  // print memo always reflects current inputs.
   window.addEventListener('beforeprint', () => {
     const sync = computeSyncScenario(readInputs(), normalizeWeights(weightArray()));
     renderWithdrawalSimulator(sync);
     renderRegimeCorrelation(sync);
     renderDrawdownAnalyzer(sync);
+    renderRollingWindowsExplorer(sync);
   });
 }
 
@@ -2383,6 +2689,7 @@ buildAllocationControls();
 buildWithdrawalRateButtons();
 buildRegimeCorrelationViewButtons();
 buildDrawdownViewButtons();
+buildRollingWindowsViewButtons();
 renderAssumptionNote();
 initializeTheme();
 restoreFromHash();

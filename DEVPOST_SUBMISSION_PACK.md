@@ -68,25 +68,27 @@ QuantScout is a fully offline static web app that runs every calculation locally
 
 15. Historical Crisis Drawdown and Recovery-Time Underwater Analyzer (v12): Peak-to-trough maximum drawdown, underwater duration (years to regain the prior high-water mark), and the top 4 worst historical crisis episodes computed directly from the cited 1928-2025 CITED_RETURNS table for both annual-rebalanced and buy-and-hold-drift policies side by side. Three view buttons (Underwater Curve, Top Episodes, Policy Compare, each at least 44x44 pixels) switch between an SVG underwater equity curve, episode tables, and a combined view. Every episode is derived from the data, never hardcoded. OWASP-safe CSV export, WCAG AA contrast in both themes, print support through the beforeprint listener, zero innerHTML, zero Math.random(), and zero external runtime URLs. Updates live as weights change.
 
+16. Rolling Multi-Horizon Return and Sequence-of-Returns Risk Distribution Explorer (v13): Every rolling 5/10/20/30-year window slid one year at a time across the full cited 1928-2025 CITED_RETURNS table, computing the annual-rebalanced portfolio CAGR for each window. Reports best, median, 10th-percentile, and worst window CAGR with exact start-year attribution, probability of loss, and the best-to-worst spread that isolates sequence-of-returns risk. Four horizon buttons (5Y, 10Y, 20Y, 30Y, each at least 44x44 pixels) switch between SVG strip plots of every window CAGR with best and worst windows highlighted. Every window is derived from the data, never hardcoded. OWASP-safe CSV export covers distribution statistics and every individual window for all four horizons. WCAG AA contrast in both themes, print support through the beforeprint listener, zero innerHTML, zero Math.random(), and zero external runtime URLs. Updates live as weights change.
+
 ### Technical Highlights
 
 - Zero external runtime dependencies. No CDNs, no frameworks, no network requests.
 - Fully deterministic engine using seeded pseudo-random number generation (mulberry32, Box-Muller, Cholesky correlation).
-- Hand-built interactive SVG charts (efficient frontier, Monte Carlo fan, backtest growth, withdrawal cohort fan, regime correlation heatmaps, underwater drawdown curve).
+- Hand-built interactive SVG charts (efficient frontier, Monte Carlo fan, backtest growth, withdrawal cohort fan, regime correlation heatmaps, underwater drawdown curve, rolling window CAGR strip plot).
 - Light and dark theme with responsive layout at 390px and 1280px, WCAG AA text contrast and 1.4.11 border contrast verified.
-- Service worker enables full offline functionality after first visit (quantscout-offline-v12 cache, strictly prefix-scoped cache reads and deletes via caches.open, ignoreSearch query-string handling, waitUntil-guarded cache writes and skipWaiting/clients.claim lifecycle calls, navigation-only offline fallback).
-- 283 unit tests, all passing.
+- Service worker enables full offline functionality after first visit (quantscout-offline-v13 cache, strictly prefix-scoped cache reads and deletes via caches.open, ignoreSearch query-string handling, waitUntil-guarded cache writes and skipWaiting/clients.claim lifecycle calls, navigation-only offline fallback).
+- 307 unit tests, all passing.
 - Automated check script validates syntax, zero em/en dashes, zero absolute home paths, zero external URLs, and DOM ID parity.
 
 ### Verification
 
-- Test count: 283 tests, 283 passed, 0 failed.
+- Test count: 307 tests, 307 passed, 0 failed.
 - Check count: 4 checks passed, 0 errors, 0 warnings.
 - All JavaScript files pass syntax validation.
 - Zero external runtime URLs confirmed by automated scan.
 - Zero em dashes, zero en dashes, zero absolute home paths in tracked files.
 - 0-byte .nojekyll file present for GitHub Pages compatibility.
-- Headless Chromium CDP verified across 6 configurations (390x844, 1280x800, and 320x640, each in light and dark): 0 console errors, 0 page errors, 0 log errors, 0 failed requests, 0px horizontal overflow, zero n/a on first paint and after settle, 0 sub-44px touch targets across 35 to 37 measured interactive elements per config, and the quantscout-offline-v12 service worker active in every config.
+- Headless Chromium CDP verified across 6 configurations (390x844, 1280x800, and 320x640, each in light and dark): 0 console errors, 0 page errors, 0 log errors, 0 failed requests, 0px horizontal overflow, zero n/a on first paint and after settle, 0 sub-44px touch targets across 35 to 37 measured interactive elements per config, and the quantscout-offline-v13 service worker active in every config.
 - Rendered contrast measured in-browser via CDP: minimum text contrast 6.43:1 dark and 4.92:1 light (WCAG AA requires 4.5:1); minimum control border contrast 3.71:1 dark and 3.30:1 light (WCAG 1.4.11 requires 3.0:1).
 
 ### Verified Default-Portfolio Risk Numbers
