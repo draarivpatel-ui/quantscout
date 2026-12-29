@@ -57,6 +57,17 @@ import {
   buildRollingWindowsCsvRows,
   rollingWindowAnalysis,
 } from './rolling-windows.js';
+import {
+  SEQUENCE_COHORTS,
+  SEQUENCE_DEFAULT_RATE,
+  SEQUENCE_MAX_RATE,
+  SEQUENCE_MAX_YEARS,
+  SEQUENCE_STARTING_BALANCE,
+  buildSequenceCohortCsvRows,
+  cohortWindowYears,
+  sequenceCohortAnalysis,
+  simulateSequenceCohort,
+} from './sequence-cohorts.js';
 
 const MONTE_CARLO_SEED = 20270110;
 const MONTE_CARLO_PATHS = 1000;
@@ -177,6 +188,11 @@ const state = {
   latestRegimeCorrelation: null,
   latestDrawdownAnalysis: null,
   latestRollingWindowAnalysis: null,
+  cohortStartYear: SEQUENCE_COHORTS[0].startYear,
+  cohortRate: SEQUENCE_DEFAULT_RATE,
+  latestWeights: null,
+  latestCohortAnalysis: null,
+  moveCohortCursor: null,
   renderTimer: null,
   renderController: null,
   renderVersion: 0,
@@ -222,6 +238,19 @@ const elements = {
   rollingWindowsResults: document.querySelector('#rollingWindowsResults'),
   rollingWindowsSamplePill: document.querySelector('#rollingWindowsSamplePill'),
   exportRollingWindowsCsv: document.querySelector('#exportRollingWindowsCsv'),
+  cohortPanel: document.querySelector('#cohortPanel'),
+  cohortButtons: document.querySelector('#cohortButtons'),
+  cohortRate: document.querySelector('#cohortRate'),
+  cohortRateOutput: document.querySelector('#cohortRateOutput'),
+  cohortTrim: document.querySelector('#cohortTrim'),
+  cohortBuffer: document.querySelector('#cohortBuffer'),
+  cohortVerdict: document.querySelector('#cohortVerdict'),
+  cohortCards: document.querySelector('#cohortCards'),
+  cohortChart: document.querySelector('#cohortChart'),
+  cohortYear: document.querySelector('#cohortYear'),
+  cohortYearReadout: document.querySelector('#cohortYearReadout'),
+  cohortTables: document.querySelector('#cohortTables'),
+  exportCohortCsv: document.querySelector('#exportCohortCsv'),
   verdictSharpe: document.querySelector('#verdictSharpe'),
   verdictExpectedReturn: document.querySelector('#verdictExpectedReturn'),
   verdictRealReturn: document.querySelector('#verdictRealReturn'),
@@ -633,6 +662,7 @@ function paintSyncScenario(sync) {
   renderRegimeCorrelation(sync);
   renderDrawdownAnalyzer(sync);
   renderRollingWindowsExplorer(sync);
+  renderSequenceCohorts(sync);
   elements.riskToleranceOutput.textContent =
     `${sync.inputs.riskTolerance} / 10 · ${riskToleranceLabel(sync.inputs.riskTolerance)}`;
 }
@@ -2513,6 +2543,376 @@ function roundMetric(value, digits = 6) {
   return Number.isFinite(value) ? Number(value.toFixed(digits)) : null;
 }
 
+const COHORT_COMPACT_WIDTH = 560;
+
+function cohortDollars(value) {
+  return formatCurrency(value * SEQUENCE_STARTING_BALANCE);
+}
+
+function cohortHighestRateText(rate) {
+  if (rate === null) return 'under 3.0%';
+  return rate >= SEQUENCE_MAX_RATE ? '6.0% (slider top)' : formatPercent(rate, 1);
+}
+
+function cohortFundedText(result) {
+  return `${result.yearsFunded}/${result.windowYears}`;
+}
+
+function selectedCohort() {
+  return state.latestCohortAnalysis.cohorts.find((cohort) => cohort.startYear === state.cohortStartYear);
+}
+
+/**
+ * Build the four cohort selector buttons. Each is at least 44 by 44 pixels
+ * and uses aria-pressed for the active state.
+ */
+function buildCohortButtons() {
+  const fragment = document.createDocumentFragment();
+  for (const { startYear, name } of SEQUENCE_COHORTS) {
+    const button = htmlElement('button', 'cohort-button');
+    button.type = 'button';
+    button.dataset.startYear = String(startYear);
+    button.setAttribute('aria-pressed', String(startYear === state.cohortStartYear));
+    button.append(
+      htmlElement('strong', null, `${startYear} ${name}`),
+      htmlElement('span', null, `${cohortWindowYears(startYear)} years of data`),
+    );
+    button.addEventListener('click', () => {
+      state.cohortStartYear = startYear;
+      elements.cohortButtons.querySelectorAll('.cohort-button').forEach((candidate) => {
+        candidate.setAttribute('aria-pressed', String(candidate === button));
+      });
+      renderCohortPanel();
+    });
+    fragment.append(button);
+  }
+  elements.cohortButtons.append(fragment);
+}
+
+/**
+ * Plain-language result for the selected cohort. Every figure is computed.
+ */
+function cohortVerdictText(cohort) {
+  const { fixed, guardrail, startYear } = cohort;
+  const rateText = formatPercent(fixed.rate, 1);
+  const outcome = (result) => (result.fullyFunded
+    ? `funded all ${result.windowYears} years`
+    : `ran short in ${result.shortfallYear} after ${result.yearsFunded} fully funded years`);
+  const sentences = [
+    `Retiring in ${startYear} at ${rateText}, the fixed plan ${outcome(fixed)} and the guardrail plan ${outcome(guardrail)}.`,
+  ];
+  if (!guardrail.trim && !guardrail.cashBuffer) {
+    sentences.push('Both guardrail rules are off, so the two plans are identical.');
+    return sentences.join(' ');
+  }
+  const gap = (difference) => `${cohortDollars(Math.abs(difference))} ${difference >= 0 ? 'more' : 'less'}`;
+  const paidGap = `paid ${gap(guardrail.totalIncome - fixed.totalIncome)} income in total`;
+  sentences.push(fixed.terminalBalance === guardrail.terminalBalance
+    ? `The guardrail plan ${paidGap}.`
+    : `The guardrail plan ended with ${gap(guardrail.terminalBalance - fixed.terminalBalance)} and ${paidGap}.`);
+  if (guardrail.cashBuffer) {
+    const without = simulateSequenceCohort(state.latestCohortAnalysis.mappedAllocation, startYear, {
+      rate: fixed.rate,
+      trim: guardrail.trim,
+    });
+    sentences.push(
+      `With the cash buffer it funded ${cohortFundedText(guardrail)} years and ended at ${cohortDollars(guardrail.terminalBalance)}; without the buffer, ${cohortFundedText(without)} years and ${cohortDollars(without.terminalBalance)}.`,
+    );
+  }
+  return sentences.join(' ');
+}
+
+function cohortCard(label, className, result) {
+  const card = htmlElement('div', `cohort-card ${className}`);
+  card.append(
+    htmlElement('span', 'cohort-card-label', label),
+    htmlElement('strong', 'cohort-card-value', `${cohortFundedText(result)} years`),
+    htmlElement(
+      'small',
+      'cohort-card-note',
+      result.fullyFunded
+        ? `ended ${result.endYear} with ${cohortDollars(result.terminalBalance)}`
+        : `ran short in ${result.shortfallYear}`,
+    ),
+  );
+  return card;
+}
+
+/**
+ * Draw both balance paths with shaded bands behind negative-return years.
+ * Built entirely with createElementNS and textContent.
+ */
+function renderCohortChart(cohort) {
+  const { fixed, guardrail, name, startYear } = cohort;
+  const container = elements.cohortChart;
+  const compact = container.clientWidth > 0 && container.clientWidth < COHORT_COMPACT_WIDTH;
+  const width = compact ? 360 : 1080;
+  const height = compact ? 300 : 380;
+  const margin = { top: 20, right: 20, bottom: 40, left: compact ? 52 : 72 };
+  const innerWidth = width - margin.left - margin.right;
+  const innerHeight = height - margin.top - margin.bottom;
+  const count = fixed.windowYears;
+  const maxY = Math.max(...fixed.balances, ...guardrail.balances) * 1.08;
+  const xScale = (index) => margin.left + (index / count) * innerWidth;
+  const yScale = (value) => margin.top + innerHeight - (value / maxY) * innerHeight;
+
+  const svg = svgElement('svg', {
+    class: compact ? 'cohort-svg compact' : 'cohort-svg',
+    viewBox: `0 0 ${width} ${height}`,
+    role: 'img',
+    'aria-labelledby': 'cohortSvgTitle cohortSvgDesc',
+  });
+  svg.append(
+    svgElement('title', { id: 'cohortSvgTitle' }, `${startYear} ${name}: year-end balance, fixed withdrawal against guardrail`),
+    svgElement(
+      'desc',
+      { id: 'cohortSvgDesc' },
+      `From ${startYear} to ${fixed.endYear} at ${formatPercent(fixed.rate, 1)}, the fixed plan funded ${fixed.yearsFunded} of ${count} years and ended at ${cohortDollars(fixed.terminalBalance)}. The guardrail plan funded ${guardrail.yearsFunded} of ${count} years and ended at ${cohortDollars(guardrail.terminalBalance)}. Shaded bands mark negative-return years.`,
+    ),
+  );
+  fixed.years.forEach((entry, index) => {
+    if (entry.portfolioReturn >= 0) return;
+    svg.append(svgElement('rect', {
+      class: 'cohort-negative-band',
+      x: xScale(index).toFixed(2),
+      y: margin.top,
+      width: (innerWidth / count).toFixed(2),
+      height: innerHeight,
+    }));
+  });
+  for (const tick of chartTicks(0, maxY, 5)) {
+    svg.append(
+      svgElement('line', {
+        class: 'chart-grid-line',
+        x1: margin.left,
+        x2: width - margin.right,
+        y1: yScale(tick),
+        y2: yScale(tick),
+      }),
+      svgElement(
+        'text',
+        { class: 'chart-tick-label', x: margin.left - 8, y: yScale(tick) + 4, 'text-anchor': 'end' },
+        compactCurrencyFormatter.format(tick * SEQUENCE_STARTING_BALANCE),
+      ),
+    );
+  }
+  for (const share of [0, 1 / 3, 2 / 3, 1]) {
+    const index = Math.round(share * count);
+    svg.append(svgElement(
+      'text',
+      {
+        class: 'chart-tick-label',
+        x: xScale(index),
+        y: height - margin.bottom + 24,
+        'text-anchor': share === 1 ? 'end' : share === 0 ? 'start' : 'middle',
+      },
+      index === 0 ? 'Start' : `End ${startYear + index - 1}`,
+    ));
+  }
+  const asPoints = (balances) => balances.map((value, index) => ({ x: index, y: value }));
+  svg.append(
+    svgElement('line', {
+      class: 'chart-axis',
+      x1: margin.left,
+      x2: width - margin.right,
+      y1: height - margin.bottom,
+      y2: height - margin.bottom,
+    }),
+    svgElement('path', { class: 'cohort-line guardrail', d: svgPointPath(asPoints(guardrail.balances), xScale, yScale) }),
+    svgElement('path', { class: 'cohort-line fixed', d: svgPointPath(asPoints(fixed.balances), xScale, yScale) }),
+  );
+
+  const cursor = svgElement('line', { class: 'cohort-cursor', y1: margin.top, y2: height - margin.bottom });
+  const fixedDot = svgElement('circle', { class: 'cohort-dot fixed', r: 5 });
+  const guardrailDot = svgElement('circle', { class: 'cohort-dot guardrail', r: 5 });
+  svg.append(cursor, guardrailDot, fixedDot);
+  state.moveCohortCursor = (yearNumber) => {
+    const x = xScale(yearNumber);
+    cursor.setAttribute('x1', x);
+    cursor.setAttribute('x2', x);
+    for (const [dot, result] of [[fixedDot, fixed], [guardrailDot, guardrail]]) {
+      dot.setAttribute('cx', x);
+      dot.setAttribute('cy', yScale(result.balances[yearNumber]));
+    }
+  };
+
+  const followPointer = (event) => {
+    const bounds = svg.getBoundingClientRect();
+    if (bounds.width === 0) return;
+    const viewX = ((event.clientX - bounds.left) / bounds.width) * width;
+    const yearNumber = Math.round(((viewX - margin.left) / innerWidth) * count);
+    elements.cohortYear.value = String(clampNumber(yearNumber, 1, count));
+    updateCohortYear();
+  };
+  svg.addEventListener('pointerdown', followPointer);
+  svg.addEventListener('pointermove', followPointer);
+
+  const legend = htmlElement('div', 'cohort-legend');
+  for (const [className, label] of [
+    ['fixed', 'Fixed withdrawal'],
+    ['guardrail', 'Guardrail'],
+    ['negative', 'Negative-return year'],
+  ]) {
+    const item = htmlElement('span', 'cohort-legend-item');
+    const key = htmlElement('span', `cohort-legend-key ${className}`);
+    key.setAttribute('aria-hidden', 'true');
+    item.append(key, document.createTextNode(label));
+    legend.append(item);
+  }
+  const frame = htmlElement('div', 'chart-frame');
+  frame.append(svg);
+  container.replaceChildren(legend, frame);
+}
+
+/**
+ * Move the chart cursor to the inspected year and describe that year.
+ */
+function updateCohortYear() {
+  if (!state.latestCohortAnalysis) return;
+  const { fixed, guardrail } = selectedCohort();
+  const yearNumber = clampNumber(Number(elements.cohortYear.value), 1, fixed.windowYears);
+  const fixedYear = fixed.years[yearNumber - 1];
+  const guardrailYear = guardrail.years[yearNumber - 1];
+  const text = `${fixedYear.year}, year ${yearNumber}: portfolio return ${formatPercent(fixedYear.portfolioReturn, 1)}. `
+    + `Fixed paid ${cohortDollars(fixedYear.incomePaid)}, balance ${cohortDollars(fixedYear.balance)}. `
+    + `Guardrail paid ${cohortDollars(guardrailYear.incomePaid)}, balance ${cohortDollars(guardrailYear.balance)}.`;
+  elements.cohortYear.setAttribute('aria-valuetext', text);
+  elements.cohortYearReadout.textContent = text;
+  state.moveCohortCursor?.(yearNumber);
+}
+
+function cohortTable(label, className, headers, rows) {
+  const wrap = htmlElement('div', 'cohort-table-wrap');
+  wrap.setAttribute('tabindex', '0');
+  wrap.setAttribute('role', 'region');
+  wrap.setAttribute('aria-label', label);
+  const table = htmlElement('table', `cohort-table ${className}`);
+  const headRow = document.createElement('tr');
+  for (const header of headers) {
+    const th = htmlElement('th', null, header);
+    th.scope = 'col';
+    headRow.append(th);
+  }
+  const thead = document.createElement('thead');
+  thead.append(headRow);
+  const tbody = document.createElement('tbody');
+  for (const [rowLabel, ...cells] of rows) {
+    const tr = document.createElement('tr');
+    const th = htmlElement('th', null, rowLabel);
+    th.scope = 'row';
+    tr.append(th, ...cells.map((cell) => htmlElement('td', null, cell)));
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  wrap.append(table);
+  return wrap;
+}
+
+function renderCohortTables(analysis, cohort) {
+  const { fixed, guardrail } = cohort;
+  const pair = (label, describe) => [label, describe(fixed), describe(guardrail)];
+  const detail = cohortTable(
+    `${cohort.startYear} cohort, fixed withdrawal against guardrail`,
+    'cohort-detail-table',
+    [`${fixed.startYear} to ${fixed.endYear}`, 'Fixed', 'Guardrail'],
+    [
+      pair('Years fully funded', (result) => `${result.yearsFunded} of ${result.windowYears}`),
+      pair('Terminal balance', (result) => cohortDollars(result.terminalBalance)),
+      pair('Worst balance drawdown', (result) => formatPercent(result.maxDrawdown, 1)),
+      pair('Lowest annual income', (result) => cohortDollars(result.incomeFloor)),
+      pair('Total income paid', (result) => cohortDollars(result.totalIncome)),
+      ['Highest rate fully funded', cohortHighestRateText(cohort.fixedHighestRate), cohortHighestRateText(cohort.guardrailHighestRate)],
+    ],
+  );
+  const arrow = (before, after) => `${before} \u2192 ${after}`;
+  const overview = cohortTable(
+    'All four cohorts, fixed withdrawal to guardrail',
+    'cohort-overview-table',
+    ['Fixed \u2192 guardrail', 'Years funded', 'Terminal balance', 'Worst drawdown', 'Lowest income'],
+    analysis.cohorts.map((entry) => [
+      `${entry.startYear} ${entry.name}`,
+      arrow(cohortFundedText(entry.fixed), cohortFundedText(entry.guardrail)),
+      arrow(cohortDollars(entry.fixed.terminalBalance), cohortDollars(entry.guardrail.terminalBalance)),
+      arrow(formatPercent(entry.fixed.maxDrawdown, 1), formatPercent(entry.guardrail.maxDrawdown, 1)),
+      arrow(cohortDollars(entry.fixed.incomeFloor), cohortDollars(entry.guardrail.incomeFloor)),
+    ]),
+  );
+  const notes = [];
+  if (cohort.startYear === 1966) {
+    notes.push(htmlElement(
+      'p',
+      'cohort-note',
+      'Read 1966 with care. High inflation did much of the damage to that generation of retirees, and nominal dollars hide it, so this cohort looks far easier here than it was.',
+    ));
+  }
+  if (fixed.windowYears < SEQUENCE_MAX_YEARS) {
+    notes.push(htmlElement(
+      'p',
+      'cohort-note',
+      `The cited table ends in ${analysis.lastYear}, so this cohort has ${fixed.windowYears} years of data, not ${SEQUENCE_MAX_YEARS}. Funding ${fixed.windowYears} years does not show it would fund ${SEQUENCE_MAX_YEARS}.`,
+    ));
+  }
+  const disclaimer = htmlElement(
+    'p',
+    'cohort-disclaimer',
+    `Historical backtest for education, not financial advice. It uses your current mix and the cited ${analysis.firstYear}-${analysis.lastYear} annual returns, with international equities and REITs on the S&P 500 series. All figures are nominal: the table has no inflation series, so withdrawals stay flat and nothing is inflation-adjusted. The ${cohortDollars(1)} starting balance is illustrative and results scale with it. Drawdown is measured on the balance after withdrawals. Withdrawals come out at year end after annual rebalancing, before taxes and fees. The trim is a simplified rule inspired by Guyton and Klinger, not their full method. The optional buffer moves two years of withdrawals from the starting balance into T-bills, spends them first in negative years and refills in other years.`,
+  );
+  elements.cohortTables.replaceChildren(
+    ...notes,
+    detail,
+    htmlElement('h3', 'cohort-subhead', `All four cohorts at ${formatPercent(analysis.rate, 1)}`),
+    overview,
+    disclaimer,
+  );
+}
+
+/**
+ * Recompute and repaint only this panel. The controls sit outside the
+ * repainted containers, so keyboard focus survives every change, and the
+ * Monte Carlo run is never restarted from here.
+ */
+function renderCohortPanel() {
+  if (!elements.cohortPanel.open || !state.latestWeights) return;
+  const analysis = sequenceCohortAnalysis(state.latestWeights, {
+    rate: state.cohortRate,
+    trim: elements.cohortTrim.checked,
+    cashBuffer: elements.cohortBuffer.checked,
+  });
+  state.latestCohortAnalysis = analysis;
+  const cohort = selectedCohort();
+
+  const rateText = formatPercent(analysis.rate, 1);
+  elements.cohortRateOutput.textContent = `${rateText} · ${cohortDollars(analysis.rate)}/yr`;
+  elements.cohortRate.setAttribute('aria-valuetext', `${rateText}, ${cohortDollars(analysis.rate)} a year`);
+  elements.cohortVerdict.textContent = cohortVerdictText(cohort);
+  elements.cohortCards.replaceChildren(
+    cohortCard('Fixed plan', 'fixed', cohort.fixed),
+    cohortCard('Guardrail plan', 'guardrail', cohort.guardrail),
+  );
+  elements.cohortYear.max = String(cohort.fixed.windowYears);
+  renderCohortChart(cohort);
+  updateCohortYear();
+  renderCohortTables(analysis, cohort);
+}
+
+/**
+ * v16 sequence-of-returns retirement stress comparator. The panel starts
+ * collapsed, so a scenario paint only stores the weights until it is opened.
+ */
+function renderSequenceCohorts(sync) {
+  state.latestWeights = sync.weights;
+  renderCohortPanel();
+}
+
+function exportCohortCsv() {
+  if (!state.latestCohortAnalysis) return;
+  downloadFile(
+    'quantscout-retirement-cohorts.csv',
+    toCsv(buildSequenceCohortCsvRows(state.latestCohortAnalysis)),
+    'text/csv',
+  );
+}
+
 function buildReport(scenario) {
   return {
     schema: 'quantscout-report/v2',
@@ -2897,16 +3297,30 @@ function initializeEvents() {
   elements.exportRegimeCorrelationCsv.addEventListener('click', exportRegimeCorrelationCsv);
   elements.exportDrawdownCsv.addEventListener('click', exportDrawdownCsv);
   elements.exportRollingWindowsCsv.addEventListener('click', exportRollingWindowsCsv);
+  elements.exportCohortCsv.addEventListener('click', exportCohortCsv);
+
+  // The chart is sized from its container, which has no width while the panel
+  // is collapsed, so the panel is painted each time it opens.
+  elements.cohortPanel.addEventListener('toggle', renderCohortPanel);
+  elements.cohortRate.addEventListener('input', () => {
+    // Integer tenths keep the slider on exactly the rates the module tests.
+    state.cohortRate = Math.round(Number(elements.cohortRate.value) * 10) / 1000;
+    renderCohortPanel();
+  });
+  elements.cohortTrim.addEventListener('change', renderCohortPanel);
+  elements.cohortBuffer.addEventListener('change', renderCohortPanel);
+  elements.cohortYear.addEventListener('input', updateCohortYear);
 
   // Re-render the withdrawal simulator, regime correlation panel, drawdown
-  // analyzer, and rolling windows explorer before native print (Cmd+P) so the
-  // print memo always reflects current inputs.
+  // analyzer, rolling windows explorer, and retirement cohort comparator before
+  // native print (Cmd+P) so the print memo always reflects current inputs.
   window.addEventListener('beforeprint', () => {
     const sync = computeSyncScenario(readInputs(), normalizeWeights(weightArray()));
     renderWithdrawalSimulator(sync);
     renderRegimeCorrelation(sync);
     renderDrawdownAnalyzer(sync);
     renderRollingWindowsExplorer(sync);
+    renderSequenceCohorts(sync);
   });
 }
 
@@ -2926,6 +3340,7 @@ buildWithdrawalRateButtons();
 buildRegimeCorrelationViewButtons();
 buildDrawdownViewButtons();
 buildRollingWindowsViewButtons();
+buildCohortButtons();
 renderAssumptionNote();
 initializeTheme();
 restoreFromHash();

@@ -389,6 +389,39 @@
         </div>
       </section>
 
+      <details class="panel cohort-panel" id="cohortPanel">
+        <summary class="cohort-toggle">
+          <h2 id="cohortTitle">Sequence-of-returns retirement stress comparator</h2>
+          <span class="status-pill">4 crash cohorts · 1928-2025 cited returns</span>
+        </summary>
+        <div class="cohort-body" role="group" aria-labelledby="cohortTitle">
+          <div class="cohort-controls">
+            <div class="cohort-buttons" id="cohortButtons" role="group" aria-label="Retirement start year"></div>
+            <div class="cohort-rate">
+              <label for="cohortRate">Withdrawal rate</label>
+              <output id="cohortRateOutput" for="cohortRate">4.0% · $40,000/yr</output>
+              <input id="cohortRate" type="range" min="3" max="6" step="0.1" value="4" aria-valuetext="4.0%, $40,000 a year">
+            </div>
+            <div class="cohort-switches">
+              <label class="cohort-switch"><input id="cohortTrim" type="checkbox" checked><span>10% trim in negative-return years</span></label>
+              <label class="cohort-switch"><input id="cohortBuffer" type="checkbox"><span>2-year cash buffer</span></label>
+            </div>
+          </div>
+          <p class="cohort-verdict" id="cohortVerdict" role="status" aria-live="polite"></p>
+          <div class="cohort-card-grid" id="cohortCards"></div>
+          <div id="cohortChart"></div>
+          <div class="cohort-inspector">
+            <label for="cohortYear">Inspect a year</label>
+            <input id="cohortYear" type="range" min="1" max="30" step="1" value="1">
+            <p id="cohortYearReadout"></p>
+          </div>
+          <div id="cohortTables"></div>
+          <div class="cohort-export">
+            <button class="button button-secondary" id="exportCohortCsv" type="button">Download cohort comparison CSV</button>
+          </div>
+        </div>
+      </details>
+
       <section class="panel export-panel" aria-labelledby="exportTitle">
         <div class="panel-heading">
           <div>

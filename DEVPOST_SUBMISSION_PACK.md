@@ -70,26 +70,28 @@ QuantScout is a fully offline static web app that runs every calculation locally
 
 16. Rolling Multi-Horizon Return and Sequence-of-Returns Risk Distribution Explorer (v13): Every rolling 5/10/20/30-year window slid one year at a time across the full cited 1928-2025 CITED_RETURNS table, computing the annual-rebalanced portfolio CAGR for each window. Reports best, median, 10th-percentile, and worst window CAGR with exact start-year attribution, probability of loss, and the best-to-worst spread that isolates sequence-of-returns risk. Four horizon buttons (5Y, 10Y, 20Y, 30Y, each at least 44x44 pixels) switch between SVG strip plots of every window CAGR with best and worst windows highlighted. Every window is derived from the data, never hardcoded. OWASP-safe CSV export covers distribution statistics and every individual window for all four horizons. WCAG AA contrast in both themes, print support through the beforeprint listener, zero innerHTML, zero Math.random(), and zero external runtime URLs. Updates live as weights change.
 
+17. Sequence-of-Returns Retirement Stress Comparator (v16): Replays retirees starting in 1929, 1966, 2000 and 2008 on the cited 1928-2025 returns and compares a fixed withdrawal (3.0% to 6.0%, default 4.0%) with a guardrail plan that trims spending 10% in negative-return years, plus an optional 2-year cash buffer. Shows years funded, terminal balance, worst drawdown, lowest annual income, total income, and the highest rate each plan could fund. From 1929 on the default mix, that rate is 4.6% fixed and 4.8% with the guardrail. All figures are nominal because the cited table has no inflation series, and the panel says plainly that this flatters 1966. Includes an interactive SVG chart with a year inspector and an OWASP-safe CSV export. Updates live as weights change.
+
 ### Technical Highlights
 
 - Zero external runtime dependencies. No CDNs, no frameworks, no network requests.
 - Fully deterministic engine using seeded pseudo-random number generation (mulberry32, Box-Muller, Cholesky correlation).
-- Hand-built interactive SVG charts (efficient frontier, Monte Carlo fan, backtest growth, withdrawal cohort fan, regime correlation heatmaps, underwater drawdown curve, rolling window CAGR strip plot).
+- Hand-built interactive SVG charts (efficient frontier, Monte Carlo fan, backtest growth, withdrawal cohort fan, regime correlation heatmaps, underwater drawdown curve, rolling window CAGR strip plot, retirement cohort balance paths).
 - Light and dark theme with responsive layout at 390px and 1280px, WCAG AA text contrast and 1.4.11 border contrast verified.
-- Service worker enables full offline functionality after first visit (quantscout-offline-v15 cache, strictly prefix-scoped cache reads and deletes via caches.open, ignoreSearch query-string handling, waitUntil-guarded cache writes and skipWaiting/clients.claim lifecycle calls, navigation-only offline fallback).
-- 313 unit tests, all passing.
+- Service worker enables full offline functionality after first visit (quantscout-offline-v16 cache, strictly prefix-scoped cache reads and deletes via caches.open, ignoreSearch query-string handling, waitUntil-guarded cache writes and skipWaiting/clients.claim lifecycle calls, navigation-only offline fallback).
+- 333 unit tests, all passing.
 - Automated check script validates syntax, zero em/en dashes, zero absolute home paths, zero external URLs, and DOM ID parity.
 
 ### Verification
 
-- Test count: 313 tests, 313 passed, 0 failed.
+- Test count: 333 tests, 333 passed, 0 failed.
 - Check count: 4 checks passed, 0 errors, 0 warnings.
 - All JavaScript files pass syntax validation.
 - Zero external runtime URLs confirmed by automated scan.
 - Zero em dashes, zero en dashes, zero absolute home paths in tracked files.
 - 0-byte .nojekyll file present for GitHub Pages compatibility.
-- Headless Chromium CDP verified across 6 configurations (390x844, 1280x800, and 320x700, each in light and dark): 0 console errors, 0 page errors, 0 log errors, 0 failed requests, 0px horizontal overflow, zero n/a on first paint and after settle, 0 sub-44px touch targets across 35 to 37 measured interactive elements per config, and the quantscout-offline-v15 service worker active in every config.
-- Rendered contrast measured in-browser via CDP: minimum text contrast 6.43:1 dark and 4.92:1 light (WCAG AA requires 4.5:1); minimum control border contrast 3.71:1 dark and 3.30:1 light (WCAG 1.4.11 requires 3.0:1).
+- Headless Chromium verified across 6 configurations (390x844, 1280x800, and 320x700, each in light and dark) with the v16 panel open: 0 console errors, 0 page errors, 0 failed requests, 0 external requests, 0px horizontal overflow, and 0 sub-44px touch targets across the 59 buttons, inputs, selects and summaries measured per configuration. The upgrade from the previous offline cache to quantscout-offline-v16 and an offline reload were also verified.
+- Contrast: an automated in-browser WCAG AA scan found 0 color-contrast violations in every configuration, and unit tests pin control border contrast at 3.0:1 or higher in both themes.
 
 ### Verified Default-Portfolio Risk Numbers
 
@@ -166,9 +168,26 @@ Computed from the cited 1928-2025 annual return table (98 years) across the four
 
 The shift matrix shows pairwise correlations moving toward 1 in stress years, so diversification weakens exactly when it is needed most. The unit tests verify the calm and stress partition counts directly against the cited table, exact Pearson symmetry and unit diagonals, shift math, N_eff and diversification-ratio bounds, and OWASP-safe CSV export with negative correlations preserved as plain numbers.
 
+### Verified Retirement Stress Comparator Numbers (v16)
+
+Default Balanced Builder allocation, $1,000,000 illustrative starting balance, 10% trim on, cash buffer off, nominal dollars. The cited table ends in 2025, so the 2000 cohort has 26 years of data and the 2008 cohort has 18.
+
+| Start | Rate | Fixed years | Guardrail years | Fixed terminal | Guardrail terminal | Fixed worst drawdown | Guardrail worst drawdown | Fixed lowest income | Guardrail lowest income |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1929 | 4.0% | 30/30 | 30/30 | $865,271 | $1,090,805 | 54.7% | 51.6% | $40,000 | $36,000 |
+| 1966 | 4.0% | 30/30 | 30/30 | $8,757,515 | $9,049,047 | 15.8% | 15.1% | $40,000 | $36,000 |
+| 2000 | 4.0% | 26/26 | 26/26 | $2,498,115 | $2,613,603 | 23.9% | 22.8% | $40,000 | $36,000 |
+| 2008 | 4.0% | 18/18 | 18/18 | $2,487,382 | $2,523,407 | 19.9% | 19.5% | $40,000 | $36,000 |
+| 1929 | 5.0% | 23/30 | 26/30 | $0 | $0 | 100.0% | 100.0% | $0 | $0 |
+| 1966 | 5.0% | 30/30 | 30/30 | $6,624,579 | $6,988,994 | 18.1% | 17.1% | $50,000 | $45,000 |
+| 2000 | 5.0% | 26/26 | 26/26 | $1,580,694 | $1,725,054 | 29.6% | 27.1% | $50,000 | $45,000 |
+| 2008 | 5.0% | 18/18 | 18/18 | $2,026,662 | $2,071,693 | 20.9% | 20.4% | $50,000 | $45,000 |
+
+At 5.0% the 1929 fixed plan runs short in 1952 and the guardrail plan in 1955. The guardrail adds three funded years but does not reach 30. The 1966, 2000 and 2008 cohorts fund every available year on both plans at every slider rate, so the guardrail changes their ending balance and income, not their survival. The unit tests replay every cohort at every slider rate with independent arithmetic.
+
 ### AI-Assisted Development Disclosure
 
-This project was developed by a solo developer with AI assistance. AI coding tools helped write this project's code, tests and text. The app itself calls no AI service. Its only learned model is the ridge regression described in the README. All code was validated by an automated test suite run locally before submission. We disclose this in accordance with the hackathon rules allowing AI tools.
+This project was developed by a solo developer with AI assistance. AI coding tools wrote most of the code and tests under Aariv's direction. They also helped write the text. The app itself calls no AI service. Its only learned model is the ridge regression described in the README. All code was validated by an automated test suite run locally before submission. We disclose this in accordance with the hackathon rules allowing AI tools.
 
 ### Educational Disclaimer
 

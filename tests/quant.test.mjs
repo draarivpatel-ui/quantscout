@@ -119,6 +119,18 @@ import {
   rollingWindowReturns,
   windowDistributionStats,
 } from '../src/rolling-windows.js';
+import {
+  CASH_BUFFER_YEARS,
+  GUARDRAIL_TRIM,
+  SEQUENCE_COHORTS,
+  SEQUENCE_DEFAULT_RATE,
+  SEQUENCE_RATES,
+  buildSequenceCohortCsvRows,
+  cohortWindowYears,
+  highestFundedRate,
+  sequenceCohortAnalysis,
+  simulateSequenceCohort,
+} from '../src/sequence-cohorts.js';
 
 function approximately(actual, expected, tolerance = 1e-9, message) {
   assert.ok(
@@ -1431,7 +1443,7 @@ test('pre-populated assistant summary matches the default decision profile', () 
   assert.equal(match[1], decision.summary);
 });
 
-test('WCAG 1.4.11 border contrast, live status role, and v15 navigation-only SW hold', () => {
+test('WCAG 1.4.11 border contrast, live status role, and v16 navigation-only SW hold', () => {
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
@@ -1473,7 +1485,7 @@ test('WCAG 1.4.11 border contrast, live status role, and v15 navigation-only SW 
     }
   }
   assert.ok(/id="calculationStatus"[^>]*role="status"[^>]*aria-live="polite"/.test(html), 'status pill must expose polite status role');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v15`"), 'SW cache version bumped to v15');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v16`"), 'SW cache version bumped to v16');
   assert.ok(sw.includes("event.request.mode === 'navigate'"), 'SW fallback restricted to navigations');
   assert.ok(sw.includes('ignoreSearch: true'), 'SW cache.match uses ignoreSearch for query-string navigations');
 });
@@ -1893,11 +1905,11 @@ test('buildCsvRows includes CVaR metrics in the key metrics section', () => {
 
 // --- Service worker behavioral tests ---
 
-test('sw.js v15: cache name, waitUntil wrapping, scoped reads, synchronous cache.put guard', () => {
+test('sw.js v16: cache name, waitUntil wrapping, scoped reads, synchronous cache.put guard', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
 
-  // Cache name is v15.
-  assert.ok(sw.includes("`${CACHE_PREFIX}v15`"), 'SW cache name is quantscout-offline-v15');
+  // Cache name is v16.
+  assert.ok(sw.includes("`${CACHE_PREFIX}v16`"), 'SW cache name is quantscout-offline-v16');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v9`"), 'SW no longer references v9');
 
   // skipWaiting is inside install waitUntil chain.
@@ -2507,11 +2519,11 @@ test('v9 comparator is painted synchronously on first paint', () => {
   assert.ok(computeBody.includes('compareExpenseRatioDrag'), 'sync scenario must compute the fee drag');
 });
 
-test('v15 sw.js keeps the cache strictly prefix-scoped to quantscout-offline-', () => {
+test('v16 sw.js keeps the cache strictly prefix-scoped to quantscout-offline-', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   assert.ok(sw.includes("const CACHE_PREFIX = 'quantscout-offline-';"), 'cache prefix must be quantscout-offline-');
   assert.ok(sw.includes('key.startsWith(CACHE_PREFIX)'), 'activate must delete only prefixed caches');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v15`"), 'cache name must be quantscout-offline-v15');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v16`"), 'cache name must be quantscout-offline-v16');
   assert.ok(sw.includes('ignoreSearch: true'), 'ignoreSearch must stay enabled');
   assert.ok(!/caches\.match\(/.test(sw), 'no origin-wide caches.match() calls');
 });
@@ -2804,9 +2816,9 @@ test('v10 print styles keep the withdrawal panel visible and hide the rate selec
   assert.ok(/\.withdrawal-panel \.chart-frame\s*\{[^}]*display:\s*block/.test(printBody), 'print must show the withdrawal chart frame');
 });
 
-test('v15 sw.js precaches src/withdrawal.js under the v15 cache name', () => {
+test('v16 sw.js precaches src/withdrawal.js under the v16 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v15`"), 'cache name must be quantscout-offline-v15');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v16`"), 'cache name must be quantscout-offline-v16');
   assert.ok(sw.includes("'src/withdrawal.js'"), 'sw.js must precache src/withdrawal.js');
 });
 
@@ -3229,9 +3241,9 @@ test('v11 print styles hide the view buttons and export button but keep the matr
   assert.ok(/\.regime-correlation-export[\s\S]*?display:\s*none/.test(printBody), 'print must hide the export button');
 });
 
-test('v15 sw.js precaches src/regime-correlation.js under the v15 cache name', () => {
+test('v16 sw.js precaches src/regime-correlation.js under the v16 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v15`"), 'cache name must be quantscout-offline-v15');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v16`"), 'cache name must be quantscout-offline-v16');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v10`"), 'SW no longer references v10');
   assert.ok(sw.includes("'src/regime-correlation.js'"), 'sw.js must precache src/regime-correlation.js');
   // Existing guarantees still hold.
@@ -3674,9 +3686,9 @@ test('v12 print styles hide the view buttons and export button but keep the pane
   assert.ok(/\.drawdown-export[\s\S]*?display:\s*none/.test(printBody), 'print must hide the drawdown export button');
 });
 
-test('v15 sw.js precaches src/drawdown-recovery.js under the v15 cache name', () => {
+test('v16 sw.js precaches src/drawdown-recovery.js under the v16 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v15`"), 'cache name must be quantscout-offline-v15');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v16`"), 'cache name must be quantscout-offline-v16');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v12`"), 'SW no longer references v12');
   assert.ok(sw.includes("'src/drawdown-recovery.js'"), 'sw.js must precache src/drawdown-recovery.js');
   // Existing guarantees still hold.
@@ -4047,9 +4059,9 @@ test('v13 print styles hide the view buttons and export button but keep the pane
   assert.ok(/\.rolling-windows-export[\s\S]*?display:\s*none/.test(printBody), 'print must hide the rolling windows export button');
 });
 
-test('v15 sw.js precaches src/rolling-windows.js under the v15 cache name', () => {
+test('v16 sw.js precaches src/rolling-windows.js under the v16 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v15`"), 'cache name must be quantscout-offline-v15');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v16`"), 'cache name must be quantscout-offline-v16');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v12`"), 'SW no longer references v12');
   assert.ok(sw.includes("'src/rolling-windows.js'"), 'sw.js must precache src/rolling-windows.js');
   // Existing guarantees still hold.
@@ -4117,4 +4129,256 @@ test('v14 zero innerHTML, outerHTML, insertAdjacentHTML, and document.write acro
     assert.ok(!text.includes('insertAdjacentHTML'), `${name} must not use insertAdjacentHTML`);
     assert.ok(!text.includes('document.write'), `${name} must not use document.write`);
   }
+});
+
+// --- v16: Sequence-of-returns retirement stress comparator ---
+
+const COHORT_WEIGHTS = [0.32, 0.16, 0.24, 0.1, 0.08, 0.1];
+const COHORT_MAPPED = stressTestWeights(COHORT_WEIGHTS);
+const cohortByYear = (analysis, startYear) => analysis.cohorts.find((cohort) => cohort.startYear === startYear);
+
+/** Independent replay written from the stated rule, with no cash buffer. */
+function replayCohort(startYear, years, rate, trim) {
+  const start = CITED_YEARS.indexOf(startYear);
+  let balance = 1;
+  let funded = 0;
+  let income = 0;
+  for (let index = start; index < start + years; index += 1) {
+    const annual = 0.58 * CITED_RETURNS.usEquities[index] + 0.24 * CITED_RETURNS.treasuryBonds[index]
+      + 0.1 * CITED_RETURNS.treasuryBills[index] + 0.08 * CITED_RETURNS.gold[index];
+    balance *= 1 + annual;
+    const due = trim && annual < 0 ? rate * 0.9 : rate;
+    if (balance >= due) funded += 1;
+    const paid = Math.min(balance, due);
+    balance -= paid;
+    income += paid;
+  }
+  return { balance, funded, income };
+}
+
+test('v16 cohorts are the four named start years with exact available windows', () => {
+  assert.deepEqual(SEQUENCE_COHORTS.map((cohort) => cohort.startYear), [1929, 1966, 2000, 2008]);
+  assert.deepEqual(SEQUENCE_COHORTS.map((cohort) => cohortWindowYears(cohort.startYear)), [30, 30, 26, 18]);
+  const analysis = sequenceCohortAnalysis(COHORT_WEIGHTS);
+  assert.deepEqual(analysis.cohorts.map((cohort) => cohort.fixed.endYear), [1958, 1995, 2025, 2025]);
+  for (const cohort of analysis.cohorts) {
+    assert.equal(cohort.fixed.balances.length, cohort.fixed.windowYears + 1);
+    assert.equal(cohort.fixed.balances[0], 1);
+  }
+  assert.throws(() => cohortWindowYears(1900), RangeError);
+});
+
+test('v16 defaults are 4 percent, 10 percent trim, 2 buffer years, and slider rates 3.0 to 6.0', () => {
+  assert.equal(SEQUENCE_DEFAULT_RATE, 0.04);
+  assert.equal(GUARDRAIL_TRIM, 0.1);
+  assert.equal(CASH_BUFFER_YEARS, 2);
+  assert.equal(SEQUENCE_RATES.length, 31);
+  assert.equal(SEQUENCE_RATES[0], 0.03);
+  assert.equal(SEQUENCE_RATES[30], 0.06);
+  const analysis = sequenceCohortAnalysis(COHORT_WEIGHTS);
+  assert.deepEqual([analysis.rate, analysis.trim, analysis.cashBuffer], [0.04, true, false]);
+});
+
+test('v16 both plans match an independent replay of CITED_RETURNS at every slider rate', () => {
+  for (const { startYear } of SEQUENCE_COHORTS) {
+    for (const rate of SEQUENCE_RATES) {
+      for (const trim of [false, true]) {
+        const actual = simulateSequenceCohort(COHORT_MAPPED, startYear, { rate, trim });
+        const expected = replayCohort(startYear, actual.windowYears, rate, trim);
+        approximately(actual.terminalBalance, expected.balance, 1e-9);
+        approximately(actual.totalIncome, expected.income, 1e-9);
+        assert.equal(actual.yearsFunded, expected.funded, `${startYear} at ${rate}, trim ${trim}`);
+      }
+    }
+  }
+});
+
+test('v16 fixed plan reproduces the v10 withdrawal simulator over its 20-year window', () => {
+  for (const startYear of [1929, 1966, 2000]) {
+    for (const rate of WITHDRAWAL_RATES) {
+      const existing = simulateWithdrawalCohort(COHORT_MAPPED, startYear, rate);
+      const fixed = simulateSequenceCohort(COHORT_MAPPED, startYear, { rate });
+      existing.balances.forEach((balance, index) => approximately(fixed.balances[index], balance, 1e-12));
+    }
+  }
+});
+
+test('v16 default 4 percent results are pinned for all four cohorts', () => {
+  const analysis = sequenceCohortAnalysis(COHORT_WEIGHTS);
+  const dollars = (value) => Math.round(value * 1e6);
+  const summary = analysis.cohorts.map(({ startYear, fixed, guardrail }) => [
+    startYear, fixed.yearsFunded, guardrail.yearsFunded, dollars(fixed.terminalBalance), dollars(guardrail.terminalBalance),
+    dollars(fixed.totalIncome), dollars(guardrail.totalIncome), dollars(guardrail.incomeFloor),
+  ]);
+  assert.deepEqual(summary, [
+    [1929, 30, 30, 865271, 1090805, 1200000, 1164000, 36000],
+    [1966, 30, 30, 8757515, 9049047, 1200000, 1172000, 36000],
+    [2000, 26, 26, 2498115, 2613603, 1040000, 1016000, 36000],
+    [2008, 18, 18, 2487382, 2523407, 720000, 708000, 36000],
+  ]);
+});
+
+test('v16 guardrail improves 1929 survival at 5 percent from 23 to 26 years, not to 30', () => {
+  const cohort = cohortByYear(sequenceCohortAnalysis(COHORT_WEIGHTS, { rate: 0.05 }), 1929);
+  assert.deepEqual([cohort.fixed.yearsFunded, cohort.fixed.shortfallYear], [23, 1952]);
+  assert.deepEqual([cohort.guardrail.yearsFunded, cohort.guardrail.shortfallYear], [26, 1955]);
+  for (const plan of [cohort.fixed, cohort.guardrail]) {
+    assert.equal(plan.fullyFunded, false);
+    assert.equal(plan.terminalBalance, 0);
+    assert.equal(plan.incomeFloor, 0);
+    assert.equal(plan.maxDrawdown, 1);
+  }
+});
+
+test('v16 1966 funds all 30 nominal years on both plans, and the guardrail only raises the ending balance', () => {
+  for (const rate of SEQUENCE_RATES) {
+    const cohort = cohortByYear(sequenceCohortAnalysis(COHORT_WEIGHTS, { rate }), 1966);
+    assert.equal(cohort.fixed.yearsFunded, 30);
+    assert.equal(cohort.guardrail.yearsFunded, 30);
+    assert.ok(cohort.guardrail.terminalBalance > cohort.fixed.terminalBalance);
+  }
+});
+
+test('v16 a higher withdrawal rate never funds more years or leaves a larger balance', () => {
+  for (const { startYear } of SEQUENCE_COHORTS) {
+    for (const trim of [false, true]) {
+      const runs = SEQUENCE_RATES.map((rate) => simulateSequenceCohort(COHORT_MAPPED, startYear, { rate, trim }));
+      for (let index = 1; index < runs.length; index += 1) {
+        assert.ok(runs[index].yearsFunded <= runs[index - 1].yearsFunded);
+        assert.ok(runs[index].terminalBalance <= runs[index - 1].terminalBalance);
+      }
+    }
+  }
+});
+
+test('v16 without the buffer the guardrail is never behind the fixed plan on years, balance, or drawdown', () => {
+  for (const rate of SEQUENCE_RATES) {
+    for (const { fixed, guardrail } of sequenceCohortAnalysis(COHORT_WEIGHTS, { rate }).cohorts) {
+      assert.ok(guardrail.yearsFunded >= fixed.yearsFunded);
+      assert.ok(guardrail.maxDrawdown <= fixed.maxDrawdown);
+      guardrail.balances.forEach((balance, index) => assert.ok(balance >= fixed.balances[index] - 1e-12));
+    }
+  }
+});
+
+test('v16 trim applies in exactly the negative-return years and nowhere else', () => {
+  const guarded = simulateSequenceCohort(COHORT_MAPPED, 1929, { rate: 0.04, trim: true });
+  assert.equal(guarded.years.filter((entry) => entry.trimmed).length, 9);
+  for (const entry of guarded.years) {
+    assert.equal(entry.trimmed, entry.portfolioReturn < 0);
+    approximately(entry.incomePaid, entry.trimmed ? 0.036 : 0.04, 1e-15);
+  }
+});
+
+test('v16 cash buffer is carved from the same start and is not reported as a free win', () => {
+  const buffered = simulateSequenceCohort(COHORT_MAPPED, 1929, { rate: 0.05, trim: true, cashBuffer: true });
+  assert.equal(buffered.balances[0], 1);
+  // First year by hand: 10% cash earns T-bills, 90% stays invested, trimmed 4.5% is paid.
+  const index = CITED_YEARS.indexOf(1929);
+  const annual = portfolioAnnualReturn(COHORT_MAPPED, index);
+  assert.ok(annual < 0);
+  approximately(buffered.balances[1], 0.9 * (1 + annual) + 0.1 * (1 + CITED_RETURNS.treasuryBills[index]) - 0.045, 1e-12);
+  // On this cohort the buffer gives back the three years the trim gained.
+  assert.equal(buffered.yearsFunded, 23);
+});
+
+test('v16 all rules off makes the guardrail identical to the fixed plan', () => {
+  for (const { fixed, guardrail } of sequenceCohortAnalysis(COHORT_WEIGHTS, { rate: 0.05, trim: false }).cohorts) {
+    assert.deepEqual(guardrail.balances, fixed.balances);
+  }
+});
+
+test('v16 highest fully funded rate is the last slider rate before the first shortfall', () => {
+  assert.equal(highestFundedRate(COHORT_MAPPED, 1929), 0.046);
+  assert.equal(highestFundedRate(COHORT_MAPPED, 1929, { trim: true }), 0.048);
+  assert.equal(simulateSequenceCohort(COHORT_MAPPED, 1929, { rate: 0.047 }).fullyFunded, false);
+  assert.equal(simulateSequenceCohort(COHORT_MAPPED, 1929, { rate: 0.049, trim: true }).fullyFunded, false);
+  assert.equal(highestFundedRate(COHORT_MAPPED, 1966), 0.06);
+  // A portfolio that never moves can fund 1/30 a year for 30 years, so 3.3%.
+  const flat = { usEquities: 0, treasuryBonds: 0, treasuryBills: 0, gold: 0 };
+  assert.equal(highestFundedRate(flat, 1929), 0.033);
+  // Doubled stock losses from 1929 cannot fund even the lowest slider rate.
+  assert.equal(highestFundedRate({ ...flat, usEquities: 2 }, 1929), null);
+});
+
+test('v16 rejects invalid rates and is deterministic', () => {
+  assert.throws(() => sequenceCohortAnalysis(COHORT_WEIGHTS, { rate: Number.NaN }), TypeError);
+  assert.throws(() => sequenceCohortAnalysis(COHORT_WEIGHTS, { rate: '4' }), TypeError);
+  assert.throws(() => sequenceCohortAnalysis(COHORT_WEIGHTS, { rate: 1.1 }), RangeError);
+  assert.deepEqual(sequenceCohortAnalysis(COHORT_WEIGHTS), sequenceCohortAnalysis(COHORT_WEIGHTS));
+});
+
+test('v16 CSV covers every cohort year, states nominal dollars, and has no formula cells', () => {
+  const rows = buildSequenceCohortCsvRows(sequenceCohortAnalysis(COHORT_WEIGHTS));
+  assert.equal(rows.filter((row) => typeof row[1] === 'number' && row.length === 7).length, 30 + 30 + 26 + 18);
+  const csv = toCsv(rows);
+  assert.ok(csv.includes('not inflation-adjusted'));
+  assert.ok(csv.includes('not financial advice'));
+  for (const row of rows) {
+    for (const cell of row) {
+      if (typeof cell === 'string') assert.ok(!/^\s*[=+\-@\t\r\n]/.test(cell), `formula trigger in ${cell}`);
+    }
+  }
+});
+
+test('v16 panel is collapsed at boot, labeled, and leaves the filmed panels above it', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const panel = /<details class="panel cohort-panel" id="cohortPanel">([\s\S]*?)<\/details>/.exec(html);
+  assert.ok(panel, 'panel must be a details element without the open attribute');
+  assert.ok(html.indexOf('id="rollingWindowsTitle"') < html.indexOf('id="cohortPanel"'));
+  assert.ok(html.indexOf('id="cohortPanel"') < html.indexOf('id="exportTitle"'));
+  for (const id of ['cohortRate', 'cohortYear']) assert.ok(panel[1].includes(`<label for="${id}">`), `${id} needs a label`);
+  assert.ok(/id="cohortRate" type="range" min="3" max="6" step="0.1" value="4"/.test(panel[1]));
+  assert.ok(/id="cohortTrim" type="checkbox" checked/.test(panel[1]));
+  assert.ok(/id="cohortBuffer" type="checkbox">/.test(panel[1]), 'buffer starts off');
+  assert.ok(/id="cohortVerdict" role="status" aria-live="polite"/.test(panel[1]));
+});
+
+test('v16 panel paints on open, on scenario change, and before print, without restarting Monte Carlo', () => {
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  const paint = app.slice(app.indexOf('function paintSyncScenario(sync) {'));
+  assert.ok(paint.slice(0, paint.indexOf('\n}')).includes('renderSequenceCohorts(sync)'));
+  const print = app.slice(app.indexOf("addEventListener('beforeprint'"));
+  assert.ok(print.slice(0, print.indexOf('});')).includes('renderSequenceCohorts(sync)'));
+  assert.ok(app.includes("elements.cohortPanel.addEventListener('toggle', renderCohortPanel)"));
+  const block = app.slice(app.indexOf('const COHORT_COMPACT_WIDTH'), app.indexOf('function buildReport('));
+  assert.ok(!block.includes('scheduleRender'), 'panel controls must not restart the scenario render');
+  assert.ok(block.includes("'aria-pressed'"));
+  assert.ok(block.includes("'aria-labelledby': 'cohortSvgTitle cohortSvgDesc'"));
+  assert.ok(block.includes('nominal dollars hide it'), '1966 inflation caveat must be shown');
+  assert.ok(block.includes('not financial advice'));
+});
+
+test('v16 touch targets are at least 44px and print hides a collapsed panel and the controls', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  for (const selector of ['cohort-toggle', 'cohort-button', 'cohort-switch']) {
+    const block = new RegExp(`\\.${selector}\\s*\\{([\\s\\S]*?)\\}`).exec(css);
+    assert.ok(/min-height:\s*44px/.test(block[1]), `${selector} needs min-height: 44px`);
+  }
+  const print = css.slice(css.indexOf('@media print'));
+  assert.ok(/\.cohort-panel \.chart-frame \{\s*display: block;/.test(print), 'print must show the chart of an open panel');
+  assert.ok(/\.cohort-panel:not\(\[open\]\),\s*\.cohort-controls,[\s\S]*?display:\s*none/.test(print));
+});
+
+test('v16 sw.js precaches src/sequence-cohorts.js and every other src module', () => {
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  for (const name of readdirSync(fileURLToPath(new URL('../src/', import.meta.url)))) {
+    assert.ok(sw.includes(`'src/${name}'`), `sw.js must precache src/${name}`);
+  }
+});
+
+test('v16 README states the pinned cohort results and the AI disclosure', () => {
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  const devpost = readFileSync(new URL('../DEVPOST_SUBMISSION_PACK.md', import.meta.url), 'utf8');
+  const money = (value) => `$${Math.round(value * 1e6).toLocaleString('en-US')}`;
+  for (const rate of [0.04, 0.05]) {
+    for (const { startYear, fixed, guardrail } of sequenceCohortAnalysis(COHORT_WEIGHTS, { rate }).cohorts) {
+      const row = `| ${startYear} | ${(rate * 100).toFixed(1)}% | ${fixed.yearsFunded}/${fixed.windowYears} | ${guardrail.yearsFunded}/${guardrail.windowYears} | ${money(fixed.terminalBalance)} | ${money(guardrail.terminalBalance)} | ${(fixed.maxDrawdown * 100).toFixed(1)}% | ${(guardrail.maxDrawdown * 100).toFixed(1)}% | ${money(fixed.incomeFloor)} | ${money(guardrail.incomeFloor)} |`;
+      assert.ok(readme.includes(row), `README is missing: ${row}`);
+      assert.ok(devpost.includes(row), `DEVPOST is missing: ${row}`);
+    }
+  }
+  const disclosure = "AI coding tools wrote most of the code and tests under Aariv's direction.";
+  assert.ok(readme.includes(disclosure));
+  assert.ok(devpost.includes(disclosure));
 });
