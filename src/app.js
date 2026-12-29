@@ -18,8 +18,10 @@ import {
   createMonteCarloSimulation,
   csvCell,
   decodeWeightsFromHash,
+  decodeScenarioFromHash,
   efficientFrontier,
   encodeWeightsToHash,
+  encodeScenarioToHash,
   feeDragFromSimulation,
   historicalPortfolioReturns,
   historicalValueAtRisk,
@@ -669,7 +671,9 @@ function paintSyncScenario(sync) {
 
 function copyPortfolioLink() {
   const hash = encodeWeightsToHash(weightArray());
-  const url = `${window.location.origin}${window.location.pathname}${window.location.search}${hash}`;
+  const scenarioHash = encodeScenarioToHash(readInputs());
+  const fullHash = scenarioHash ? `${hash}&${scenarioHash}` : hash;
+  const url = `${window.location.origin}${window.location.pathname}${window.location.search}${fullHash}`;
   const done = () => {
     elements.copyLinkStatus.textContent = 'Copied';
     window.setTimeout(() => {
@@ -687,13 +691,33 @@ function copyPortfolioLink() {
 
 function restoreFromHash() {
   const decoded = decodeWeightsFromHash(window.location.hash);
-  if (!decoded) return;
-  const normalized = normalizeWeights(decoded);
-  const byId = Object.fromEntries(
-    ASSET_CLASSES.map((asset, index) => [asset.id, normalized[index] * 100]),
-  );
-  state.allocation = byId;
-  state.selectedPreset = null;
+  if (decoded) {
+    const normalized = normalizeWeights(decoded);
+    const byId = Object.fromEntries(
+      ASSET_CLASSES.map((asset, index) => [asset.id, normalized[index] * 100]),
+    );
+    state.allocation = byId;
+    state.selectedPreset = null;
+  }
+  const scenario = decodeScenarioFromHash(window.location.hash);
+  if (scenario) {
+    for (const id of scenarioInputIds) {
+      if (id === 'feeRate') continue; // feeRate is a select, handled below
+      const input = document.querySelector(`#${id}`);
+      if (input && Number.isFinite(scenario[id])) {
+        input.value = id === 'inflationRate' ? scenario[id] : Math.round(scenario[id]);
+      }
+    }
+    if (Number.isFinite(scenario.feeRate)) {
+      const feeSelect = document.querySelector('#feeRate');
+      if (feeSelect) {
+        const match = Array.from(feeSelect.options).find(
+          (option) => Math.abs(Number(option.value) - scenario.feeRate) < 1e-9,
+        );
+        if (match) feeSelect.value = match.value;
+      }
+    }
+  }
 }
 
 function svgPointPath(points, xScale, yScale) {

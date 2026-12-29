@@ -2173,7 +2173,8 @@ export function decodeWeightsFromHash(hash, assets = ASSET_CLASSES) {
   if (typeof hash !== 'string') return null;
   const trimmed = hash.startsWith('#') ? hash.slice(1) : hash;
   if (!trimmed.startsWith(`${HASH_PARAM}=`)) return null;
-  const payload = trimmed.slice(HASH_PARAM.length + 1);
+  // Split on & first so extended hashes with a scenario param still parse.
+  const payload = trimmed.slice(HASH_PARAM.length + 1).split('&')[0];
   if (payload.length === 0) return null;
 
   const entries = payload.split(HASH_ENTRY_SEPARATOR);
@@ -2197,6 +2198,79 @@ export function decodeWeightsFromHash(hash, assets = ASSET_CLASSES) {
   }
 
   if (total <= 0) return null;
+  return result;
+}
+
+// --- Shareable Scenario Link (v18) ---
+
+const SCENARIO_HASH_PARAM = 'scenario';
+const SCENARIO_KEYS = Object.freeze([
+  ['iw', 'initialWealth', 0, 1e12, 0],
+  ['mc', 'monthlyContribution', 0, 1e8, 0],
+  ['g', 'goalAmount', 0, 1e12, 0],
+  ['h', 'horizonYears', 5, 30, 0],
+  ['inf', 'inflationRate', 0, 12, 1],
+  ['fee', 'feeRate', 0, 0.1, 4],
+  ['me', 'monthlyExpenses', 0, 1e8, 0],
+  ['cs', 'cashSavings', 0, 1e12, 0],
+  ['rt', 'riskTolerance', 1, 10, 0],
+]);
+
+/**
+ * Encode scenario inputs into a compact URL hash fragment. Numeric values are
+ * rounded to a fixed number of decimals per key so the round-trip is stable.
+ * Returns the fragment without the leading & (caller appends it).
+ */
+export function encodeScenarioToHash(inputs) {
+  if (!inputs || typeof inputs !== 'object') return '';
+  const entries = [];
+  for (const [shortKey, longKey, min, max, decimals] of SCENARIO_KEYS) {
+    const raw = Number(inputs[longKey]);
+    if (!Number.isFinite(raw)) continue;
+    const clamped = Math.min(max, Math.max(min, raw));
+    const rounded = Number(clamped.toFixed(decimals));
+    entries.push(`${shortKey}${HASH_KEY_SEPARATOR}${rounded}`);
+  }
+  if (entries.length === 0) return '';
+  return `${SCENARIO_HASH_PARAM}=${entries.join(HASH_ENTRY_SEPARATOR)}`;
+}
+
+/**
+ * Decode a URL hash string back into a scenario inputs object. Returns null
+ * when the hash carries no scenario param. Unknown keys, duplicate keys,
+ * non-numeric values, and out-of-range values are rejected (null for the
+ * whole payload) so a hostile link can never inject arbitrary state.
+ * Missing keys fall back to the provided defaults.
+ */
+export function decodeScenarioFromHash(hash, defaults = {}) {
+  if (typeof hash !== 'string') return null;
+  const trimmed = hash.startsWith('#') ? hash.slice(1) : hash;
+  const ampIndex = trimmed.indexOf('&');
+  if (ampIndex === -1) return null;
+  const rest = trimmed.slice(ampIndex + 1);
+  if (!rest.startsWith(`${SCENARIO_HASH_PARAM}=`)) return null;
+  const payload = rest.slice(SCENARIO_HASH_PARAM.length + 1).split('&')[0];
+  if (payload.length === 0) return null;
+
+  const allowed = new Map(SCENARIO_KEYS.map(([short, long, min, max]) => [short, { long, min, max }]));
+  const result = { ...defaults };
+  const seen = new Set();
+
+  for (const entry of payload.split(HASH_ENTRY_SEPARATOR)) {
+    const separatorIndex = entry.indexOf(HASH_KEY_SEPARATOR);
+    if (separatorIndex <= 0) return null;
+    const key = entry.slice(0, separatorIndex);
+    const rawValue = entry.slice(separatorIndex + 1);
+    const spec = allowed.get(key);
+    if (!spec) return null;
+    if (seen.has(key)) return null;
+    seen.add(key);
+    const value = Number(rawValue);
+    if (!Number.isFinite(value)) return null;
+    if (value < spec.min || value > spec.max) return null;
+    result[spec.long] = value;
+  }
+
   return result;
 }
 

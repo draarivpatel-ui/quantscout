@@ -646,7 +646,7 @@ input[type="range"] {
 
 .asset-row {
   display: grid;
-  grid-template-columns: minmax(150px, 0.85fr) minmax(180px, 1.2fr) 4.8rem;
+  grid-template-columns: minmax(200px, 1.1fr) minmax(140px, 1fr) 4.8rem;
   align-items: center;
   gap: 0.9rem;
   padding: 0.85rem;

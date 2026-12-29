@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'quantscout-offline-';
-const CACHE_NAME = `${CACHE_PREFIX}v17`;
+const CACHE_NAME = `${CACHE_PREFIX}v18`;
 const CORE_ASSETS = [
   './',
   'index.html',
