@@ -2438,505 +2438,238 @@ input[type="range"] {
   }
 }
 
+@page {
+  margin: 0.4in;
+}
+
 @media print {
+  html,
   body {
-    background: white;
-    color: black;
-    font-size: 11pt;
+    background: white !important;
+    color: black !important;
+    font-size: 10pt;
   }
 
   body::before {
-    display: none;
+    display: none !important;
   }
 
+  /* Hide every interactive panel, drawer, control, and secondary section.
+     Only the compact executive summary, key metrics, sequence-of-returns
+     stress summary, and educational disclaimer survive for a strict
+     one-page Letter and A4 print in both light and dark themes. */
   .site-header,
-  .export-actions,
   .skip-link,
-  .notice-banner,
   .studio-grid,
   .charts-grid,
   .insight-grid,
+  .backtest-panel,
+  .regime-panel,
+  .rebalance-panel,
+  .regime-correlation-panel,
+  .drawdown-panel,
+  .rolling-windows-panel,
+  .cohort-panel,
+  .export-panel,
   .methodology,
   .site-footer,
   .noscript-warning,
   .copy-link-status {
-    display: none;
+    display: none !important;
   }
 
   main {
     width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
   }
 
+  h1, h2, h3 {
+    color: black !important;
+  }
+
+  a {
+    color: black !important;
+    text-decoration: none;
+  }
+
+  .status-pill {
+    border: 1px solid #999 !important;
+    border-radius: 0;
+    background: white !important;
+    color: #333 !important;
+    font-size: 8pt;
+    padding: 0.1rem 0.3rem;
+  }
+
+  /* Executive risk summary: compact verdict strip. */
   .verdict-strip {
-    padding: 0 0 0.5rem;
+    padding: 0 0 0.25rem;
+  }
+
+  .verdict-head {
+    margin-bottom: 0.25rem;
+  }
+
+  .verdict-head h1 {
+    font-size: 14pt;
+    margin: 0;
   }
 
   .verdict-grid {
     grid-template-columns: repeat(3, 1fr);
-    gap: 0.4rem;
+    gap: 0.25rem;
   }
 
-  .verdict-card,
-  .metric-card,
-  .panel {
-    border: 1px solid #999;
+  .verdict-card {
+    padding: 0.3rem 0.4rem;
+    border: 1px solid #999 !important;
     border-radius: 0;
     box-shadow: none;
-    background: white;
-    color: black;
+    background: white !important;
+    color: black !important;
     break-inside: avoid;
   }
 
-  .verdict-card strong,
-  .metric-card strong {
-    color: black;
+  .verdict-card strong {
+    color: black !important;
+    font-size: 12pt;
   }
 
   .verdict-label,
-  .metric-label,
-  .verdict-card small,
-  .metric-card small,
-  .chart-caption {
-    color: #333;
+  .verdict-card small {
+    color: #333 !important;
+    font-size: 7.5pt;
+  }
+
+  /* Educational non-advice disclaimer. */
+  .notice-banner {
+    display: block !important;
+    border: 1px solid #999 !important;
+    border-radius: 0;
+    background: white !important;
+    color: black !important;
+    padding: 0.3rem 0.5rem;
+    margin: 0.25rem 0;
+    font-size: 8.5pt;
+    break-inside: avoid;
+  }
+
+  /* Key metrics: 6-column compact grid, descriptions hidden. */
+  .metrics-section {
+    margin: 0.25rem 0;
+  }
+
+  .metrics-section .section-heading {
+    margin: 0 0 0.25rem;
+  }
+
+  .metrics-section h2 {
+    font-size: 11pt;
+    margin: 0;
   }
 
   .metrics-grid {
-    grid-template-columns: repeat(4, 1fr);
-    gap: 0.4rem;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 0.2rem;
   }
 
   .metric-card {
     min-height: 0;
-    padding: 0.5rem;
-  }
-
-  .metric-card::after {
-    display: none;
-  }
-
-  .panel {
-    padding: 0.75rem;
-    margin-top: 0.5rem;
-  }
-
-  .regime-table,
-  .backtest-table {
-    min-width: 0;
-    font-size: 9pt;
-  }
-
-  .regime-table th,
-  .regime-table td,
-  .backtest-table th,
-  .backtest-table td {
-    border-bottom: 1px solid #ccc;
-    padding: 0.3rem 0.4rem;
-  }
-
-  .regime-delta-positive,
-  .regime-delta-negative {
-    color: black;
-  }
-
-  .rebalance-card-grid {
-    gap: 0.4rem;
-  }
-
-  .rebalance-card {
-    padding: 0.5rem;
-    border: 1px solid #999;
+    padding: 0.25rem 0.3rem;
+    border: 1px solid #999 !important;
     border-radius: 0;
-    background: white;
+    box-shadow: none;
+    background: white !important;
+    color: black !important;
     break-inside: avoid;
   }
 
-  .rebalance-card-value {
-    color: black;
+  .metric-card::after {
+    display: none !important;
   }
 
-  .rebalance-card-label,
-  .rebalance-card-note,
-  .rebalance-summary {
-    color: #333;
+  .metric-card strong {
+    color: black !important;
+    font-size: 10pt;
   }
 
-  .rebalance-legend {
-    display: none;
+  .metric-label {
+    color: #333 !important;
+    font-size: 7.5pt;
   }
 
-  .withdrawal-rate-selector {
-    display: none;
+  .metric-card small {
+    display: none !important;
+  }
+
+  /* Sequence-of-returns stress summary: withdrawal panel, cards only. */
+  .withdrawal-panel {
+    padding: 0.4rem;
+    margin-top: 0.25rem;
+    border: 1px solid #999 !important;
+    border-radius: 0;
+    box-shadow: none;
+    background: white !important;
+    color: black !important;
+    break-inside: avoid;
+  }
+
+  .withdrawal-panel .panel-heading {
+    margin-bottom: 0.25rem;
+  }
+
+  .withdrawal-panel h2 {
+    font-size: 11pt;
+    margin: 0;
+  }
+
+  .withdrawal-rate-selector,
+  .withdrawal-panel .chart-frame,
+  .withdrawal-legend {
+    display: none !important;
   }
 
   .withdrawal-card-grid {
-    gap: 0.4rem;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.2rem;
   }
 
   .withdrawal-card {
-    padding: 0.5rem;
-    border: 1px solid #999;
+    padding: 0.25rem 0.3rem;
+    border: 1px solid #999 !important;
     border-radius: 0;
-    background: white;
+    background: white !important;
+    color: black !important;
     break-inside: avoid;
   }
 
   .withdrawal-card-value {
-    color: black;
+    color: black !important;
+    font-size: 10pt;
   }
 
   .withdrawal-card-label,
-  .withdrawal-card-note,
-  .withdrawal-summary {
-    color: #333;
+  .withdrawal-card-note {
+    color: #333 !important;
+    font-size: 7.5pt;
   }
 
-  .withdrawal-legend {
-    display: none;
+  .withdrawal-summary {
+    color: #333 !important;
+    font-size: 8pt;
+    margin: 0.25rem 0 0;
   }
 
   .withdrawal-disclaimer {
-    border: 1px solid #999;
-    background: white;
-    color: #333;
-  }
-
-  .chart-frame {
-    display: none;
-  }
-
-  .withdrawal-panel .chart-frame {
-    display: block;
-    min-height: 0;
-    border: 1px solid #999;
+    border: 1px solid #999 !important;
     border-radius: 0;
-    background: white;
+    background: white !important;
+    color: #333 !important;
+    font-size: 8pt;
+    padding: 0.25rem 0.4rem;
+    margin: 0.25rem 0 0;
     break-inside: avoid;
-  }
-
-  .withdrawal-panel .chart-grid-line {
-    stroke: #ccc;
-  }
-
-  .withdrawal-panel .chart-axis {
-    stroke: #999;
-  }
-
-  .withdrawal-panel .chart-tick-label,
-  .withdrawal-panel .chart-axis-label,
-  .withdrawal-panel .chart-legend-label {
-    fill: #333;
-  }
-
-  .withdrawal-panel .withdrawal-line.median {
-    stroke: #1a5fb4;
-  }
-
-  .withdrawal-panel .withdrawal-line.p10 {
-    stroke: #b45309;
-  }
-
-  .withdrawal-panel .withdrawal-line.worst {
-    stroke: #b91c1c;
-  }
-
-  .regime-correlation-view-buttons,
-  .regime-correlation-export {
-    display: none;
-  }
-
-  .regime-correlation-card-grid {
-    gap: 0.4rem;
-  }
-
-  .regime-correlation-card {
-    padding: 0.5rem;
-    border: 1px solid #999;
-    border-radius: 0;
-    background: white;
-    break-inside: avoid;
-  }
-
-  .regime-correlation-card-value {
-    color: black;
-  }
-
-  .regime-correlation-card-label,
-  .regime-correlation-card-note,
-  .regime-correlation-summary {
-    color: #333;
-  }
-
-  .regime-correlation-table {
-    min-width: 0;
-    font-size: 9pt;
-  }
-
-  .regime-correlation-table th,
-  .regime-correlation-table td {
-    border: 1px solid #999;
-    padding: 0.3rem 0.4rem;
-  }
-
-  .regime-correlation-col-head,
-  .regime-correlation-row-head {
-    background: white;
-    color: #333;
-  }
-
-  .regime-correlation-disclaimer {
-    border: 1px solid #999;
-    background: white;
-    color: #333;
-  }
-
-  .drawdown-view-buttons,
-  .drawdown-export {
-    display: none;
-  }
-
-  .drawdown-card-grid {
-    gap: 0.4rem;
-  }
-
-  .drawdown-card {
-    padding: 0.5rem;
-    border: 1px solid #999;
-    border-radius: 0;
-    background: white;
-    break-inside: avoid;
-  }
-
-  .drawdown-card-value {
-    color: black;
-  }
-
-  .drawdown-card-label,
-  .drawdown-card-note,
-  .drawdown-summary {
-    color: #333;
-  }
-
-  .drawdown-table {
-    min-width: 0;
-    font-size: 9pt;
-  }
-
-  .drawdown-table th,
-  .drawdown-table td {
-    border: 1px solid #999;
-    padding: 0.3rem 0.4rem;
-  }
-
-  .drawdown-table thead th,
-  .drawdown-table tbody th {
-    background: white;
-    color: #333;
-  }
-
-  .drawdown-legend {
-    display: none;
-  }
-
-  .drawdown-panel .chart-frame {
-    display: block;
-    min-height: 0;
-    border: 1px solid #999;
-    border-radius: 0;
-    background: white;
-    break-inside: avoid;
-  }
-
-  .drawdown-panel .chart-grid-line {
-    stroke: #ccc;
-  }
-
-  .drawdown-panel .chart-axis {
-    stroke: #999;
-  }
-
-  .drawdown-panel .chart-tick-label,
-  .drawdown-panel .chart-axis-label {
-    fill: #333;
-  }
-
-  .drawdown-panel .drawdown-line.rebalanced {
-    stroke: #1a5fb4;
-  }
-
-  .drawdown-panel .drawdown-line.drift {
-    stroke: #b45309;
-  }
-
-  .drawdown-disclaimer {
-    border: 1px solid #999;
-    background: white;
-    color: #333;
-  }
-
-  .rolling-windows-view-buttons,
-  .rolling-windows-export {
-    display: none;
-  }
-
-  .rolling-windows-card-grid {
-    gap: 0.4rem;
-  }
-
-  .rolling-windows-card {
-    padding: 0.5rem;
-    border: 1px solid #999;
-    border-radius: 0;
-    background: white;
-    break-inside: avoid;
-  }
-
-  .rolling-windows-card-value {
-    color: black;
-  }
-
-  .rolling-windows-card-label,
-  .rolling-windows-card-note,
-  .rolling-windows-summary {
-    color: #333;
-  }
-
-  .rolling-windows-panel .chart-frame {
-    display: block;
-    min-height: 0;
-    border: 1px solid #999;
-    border-radius: 0;
-    background: white;
-    break-inside: avoid;
-  }
-
-  .rolling-windows-axis {
-    stroke: #999;
-  }
-
-  .rolling-windows-zero-line {
-    stroke: #999;
-  }
-
-  .rolling-windows-median-line {
-    stroke: #1a5fb4;
-  }
-
-  .rolling-windows-tick-label,
-  .rolling-windows-axis-label {
-    fill: #333;
-  }
-
-  .rolling-windows-dot {
-    fill: #1a5fb4;
-    opacity: 0.55;
-  }
-
-  .rolling-windows-dot.best {
-    fill: #1a5fb4;
-    opacity: 1;
-  }
-
-  .rolling-windows-dot.worst {
-    fill: #b91c1c;
-    opacity: 1;
-  }
-
-  .rolling-windows-disclaimer {
-    border: 1px solid #999;
-    background: white;
-    color: #333;
-  }
-
-  .section-heading {
-    margin: 0.75rem 0 0.4rem;
-  }
-
-  h1, h2, h3 {
-    color: black;
-  }
-
-  a {
-    color: black;
-    text-decoration: none;
-  }
-
-  .cohort-panel:not([open]),
-  .cohort-controls,
-  .cohort-inspector,
-  .cohort-export,
-  .cohort-cursor,
-  .cohort-dot {
-    display: none;
-  }
-
-  .cohort-panel {
-    break-inside: auto;
-  }
-
-  .cohort-card,
-  .cohort-panel .chart-frame {
-    border: 1px solid #999;
-    border-radius: 0;
-    background: white;
-    break-inside: avoid;
-  }
-
-  .cohort-panel .chart-frame {
-    display: block;
-  }
-
-  .cohort-panel .chart-grid-line {
-    stroke: #ccc;
-  }
-
-  .cohort-panel .chart-axis {
-    stroke: #999;
-  }
-
-  .cohort-legend-key {
-    border-color: #1a5fb4;
-  }
-
-  .cohort-legend-key.fixed {
-    border-color: #7a5200;
-  }
-
-  .cohort-legend-key.negative {
-    border-color: #b4233a;
-    background: rgba(180, 35, 58, 0.12);
-  }
-
-  .cohort-negative-band {
-    fill: rgba(180, 35, 58, 0.12);
-  }
-
-  .cohort-card.fixed .cohort-card-value,
-  .cohort-card.guardrail .cohort-card-value {
-    color: black;
-  }
-
-  .cohort-card-note,
-  .cohort-legend,
-  .cohort-disclaimer,
-  .cohort-panel h3,
-  .cohort-table thead th {
-    color: #333;
-  }
-
-  .cohort-panel .chart-tick-label {
-    fill: #333;
-  }
-
-  .cohort-line.guardrail {
-    stroke: #1a5fb4;
-  }
-
-  .cohort-line.fixed {
-    stroke: #7a5200;
-  }
-
-  .cohort-overview-table {
-    min-width: 0;
-    font-size: 9pt;
   }
 }

@@ -1443,7 +1443,7 @@ test('pre-populated assistant summary matches the default decision profile', () 
   assert.equal(match[1], decision.summary);
 });
 
-test('WCAG 1.4.11 border contrast, live status role, and v16 navigation-only SW hold', () => {
+test('WCAG 1.4.11 border contrast, live status role, and v17 navigation-only SW hold', () => {
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
@@ -1485,7 +1485,7 @@ test('WCAG 1.4.11 border contrast, live status role, and v16 navigation-only SW 
     }
   }
   assert.ok(/id="calculationStatus"[^>]*role="status"[^>]*aria-live="polite"/.test(html), 'status pill must expose polite status role');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v16`"), 'SW cache version bumped to v16');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v17`"), 'SW cache version bumped to v17');
   assert.ok(sw.includes("event.request.mode === 'navigate'"), 'SW fallback restricted to navigations');
   assert.ok(sw.includes('ignoreSearch: true'), 'SW cache.match uses ignoreSearch for query-string navigations');
 });
@@ -1905,11 +1905,11 @@ test('buildCsvRows includes CVaR metrics in the key metrics section', () => {
 
 // --- Service worker behavioral tests ---
 
-test('sw.js v16: cache name, waitUntil wrapping, scoped reads, synchronous cache.put guard', () => {
+test('sw.js v17: cache name, waitUntil wrapping, scoped reads, synchronous cache.put guard', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
 
-  // Cache name is v16.
-  assert.ok(sw.includes("`${CACHE_PREFIX}v16`"), 'SW cache name is quantscout-offline-v16');
+  // Cache name is v17.
+  assert.ok(sw.includes("`${CACHE_PREFIX}v17`"), 'SW cache name is quantscout-offline-v17');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v9`"), 'SW no longer references v9');
 
   // skipWaiting is inside install waitUntil chain.
@@ -2519,11 +2519,11 @@ test('v9 comparator is painted synchronously on first paint', () => {
   assert.ok(computeBody.includes('compareExpenseRatioDrag'), 'sync scenario must compute the fee drag');
 });
 
-test('v16 sw.js keeps the cache strictly prefix-scoped to quantscout-offline-', () => {
+test('v17 sw.js keeps the cache strictly prefix-scoped to quantscout-offline-', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   assert.ok(sw.includes("const CACHE_PREFIX = 'quantscout-offline-';"), 'cache prefix must be quantscout-offline-');
   assert.ok(sw.includes('key.startsWith(CACHE_PREFIX)'), 'activate must delete only prefixed caches');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v16`"), 'cache name must be quantscout-offline-v16');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v17`"), 'cache name must be quantscout-offline-v17');
   assert.ok(sw.includes('ignoreSearch: true'), 'ignoreSearch must stay enabled');
   assert.ok(!/caches\.match\(/.test(sw), 'no origin-wide caches.match() calls');
 });
@@ -2807,18 +2807,18 @@ test('v10 withdrawal rate buttons meet the 44px minimum touch target', () => {
   assert.ok(/min-height:\s*44px/.test(buttonBlock[1]), 'withdrawal-rate-button needs min-height: 44px');
 });
 
-test('v10 print styles keep the withdrawal panel visible and hide the rate selector', () => {
+test('v10 print styles keep the withdrawal panel summary visible and hide the rate selector and chart', () => {
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   const printStart = css.indexOf('@media print');
   assert.ok(printStart !== -1, 'print media query found');
   const printBody = css.slice(printStart);
-  assert.ok(/\.withdrawal-rate-selector\s*\{[^}]*display:\s*none/.test(printBody), 'print must hide the rate selector');
-  assert.ok(/\.withdrawal-panel \.chart-frame\s*\{[^}]*display:\s*block/.test(printBody), 'print must show the withdrawal chart frame');
+  assert.ok(/\.withdrawal-rate-selector[\s\S]*?display:\s*none/.test(printBody), 'print must hide the rate selector');
+  assert.ok(/\.withdrawal-panel \.chart-frame[\s\S]*?display:\s*none/.test(printBody), 'print must hide the withdrawal chart frame for one-page output');
 });
 
-test('v16 sw.js precaches src/withdrawal.js under the v16 cache name', () => {
+test('v17 sw.js precaches src/withdrawal.js under the v17 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v16`"), 'cache name must be quantscout-offline-v16');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v17`"), 'cache name must be quantscout-offline-v17');
   assert.ok(sw.includes("'src/withdrawal.js'"), 'sw.js must precache src/withdrawal.js');
 });
 
@@ -3232,18 +3232,17 @@ test('v11 regime correlation view buttons meet the 44px minimum touch target', (
   assert.ok(/min-height:\s*44px/.test(buttonBlock[1]), 'view button needs min-height: 44px');
 });
 
-test('v11 print styles hide the view buttons and export button but keep the matrix', () => {
+test('v11 print styles hide the entire regime-correlation panel for one-page output', () => {
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   const printStart = css.indexOf('@media print');
   assert.ok(printStart !== -1, 'print media query found');
   const printBody = css.slice(printStart);
-  assert.ok(/\.regime-correlation-view-buttons[\s\S]*?display:\s*none/.test(printBody), 'print must hide the view buttons');
-  assert.ok(/\.regime-correlation-export[\s\S]*?display:\s*none/.test(printBody), 'print must hide the export button');
+  assert.ok(/\.regime-correlation-panel[\s\S]*?display:\s*none/.test(printBody), 'print must hide the entire regime-correlation panel');
 });
 
-test('v16 sw.js precaches src/regime-correlation.js under the v16 cache name', () => {
+test('v17 sw.js precaches src/regime-correlation.js under the v17 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v16`"), 'cache name must be quantscout-offline-v16');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v17`"), 'cache name must be quantscout-offline-v17');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v10`"), 'SW no longer references v10');
   assert.ok(sw.includes("'src/regime-correlation.js'"), 'sw.js must precache src/regime-correlation.js');
   // Existing guarantees still hold.
@@ -3677,18 +3676,17 @@ test('v12 drawdown view buttons meet the 44px minimum touch target', () => {
   assert.ok(/min-height:\s*44px/.test(buttonBlock[1]), 'drawdown view button needs min-height: 44px');
 });
 
-test('v12 print styles hide the view buttons and export button but keep the panel content', () => {
+test('v12 print styles hide the entire drawdown panel for one-page output', () => {
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   const printStart = css.indexOf('@media print');
   assert.ok(printStart !== -1, 'print media query found');
   const printBody = css.slice(printStart);
-  assert.ok(/\.drawdown-view-buttons[\s\S]*?display:\s*none/.test(printBody), 'print must hide the drawdown view buttons');
-  assert.ok(/\.drawdown-export[\s\S]*?display:\s*none/.test(printBody), 'print must hide the drawdown export button');
+  assert.ok(/\.drawdown-panel[\s\S]*?display:\s*none/.test(printBody), 'print must hide the entire drawdown panel');
 });
 
-test('v16 sw.js precaches src/drawdown-recovery.js under the v16 cache name', () => {
+test('v17 sw.js precaches src/drawdown-recovery.js under the v17 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v16`"), 'cache name must be quantscout-offline-v16');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v17`"), 'cache name must be quantscout-offline-v17');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v12`"), 'SW no longer references v12');
   assert.ok(sw.includes("'src/drawdown-recovery.js'"), 'sw.js must precache src/drawdown-recovery.js');
   // Existing guarantees still hold.
@@ -4050,18 +4048,17 @@ test('v13 rolling windows view buttons meet the 44px minimum touch target', () =
   assert.ok(/min-height:\s*44px/.test(buttonBlock[1]), 'rolling windows view button needs min-height: 44px');
 });
 
-test('v13 print styles hide the view buttons and export button but keep the panel content', () => {
+test('v13 print styles hide the entire rolling-windows panel for one-page output', () => {
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   const printStart = css.indexOf('@media print');
   assert.ok(printStart !== -1, 'print media query found');
   const printBody = css.slice(printStart);
-  assert.ok(/\.rolling-windows-view-buttons[\s\S]*?display:\s*none/.test(printBody), 'print must hide the rolling windows view buttons');
-  assert.ok(/\.rolling-windows-export[\s\S]*?display:\s*none/.test(printBody), 'print must hide the rolling windows export button');
+  assert.ok(/\.rolling-windows-panel[\s\S]*?display:\s*none/.test(printBody), 'print must hide the entire rolling-windows panel');
 });
 
-test('v16 sw.js precaches src/rolling-windows.js under the v16 cache name', () => {
+test('v17 sw.js precaches src/rolling-windows.js under the v17 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v16`"), 'cache name must be quantscout-offline-v16');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v17`"), 'cache name must be quantscout-offline-v17');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v12`"), 'SW no longer references v12');
   assert.ok(sw.includes("'src/rolling-windows.js'"), 'sw.js must precache src/rolling-windows.js');
   // Existing guarantees still hold.
@@ -4349,18 +4346,17 @@ test('v16 panel paints on open, on scenario change, and before print, without re
   assert.ok(block.includes('not financial advice'));
 });
 
-test('v16 touch targets are at least 44px and print hides a collapsed panel and the controls', () => {
+test('v16 touch targets are at least 44px and print hides the entire cohort panel', () => {
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   for (const selector of ['cohort-toggle', 'cohort-button', 'cohort-switch']) {
     const block = new RegExp(`\\.${selector}\\s*\\{([\\s\\S]*?)\\}`).exec(css);
     assert.ok(/min-height:\s*44px/.test(block[1]), `${selector} needs min-height: 44px`);
   }
   const print = css.slice(css.indexOf('@media print'));
-  assert.ok(/\.cohort-panel \.chart-frame \{\s*display: block;/.test(print), 'print must show the chart of an open panel');
-  assert.ok(/\.cohort-panel:not\(\[open\]\),\s*\.cohort-controls,[\s\S]*?display:\s*none/.test(print));
+  assert.ok(/\.cohort-panel[\s\S]*?display:\s*none/.test(print), 'print must hide the entire cohort panel for one-page output');
 });
 
-test('v16 sw.js precaches src/sequence-cohorts.js and every other src module', () => {
+test('v17 sw.js precaches src/sequence-cohorts.js and every other src module', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   for (const name of readdirSync(fileURLToPath(new URL('../src/', import.meta.url)))) {
     assert.ok(sw.includes(`'src/${name}'`), `sw.js must precache src/${name}`);
@@ -4381,4 +4377,64 @@ test('v16 README states the pinned cohort results and the AI disclosure', () => 
   const disclosure = "AI coding tools wrote most of the code and tests under Aariv's direction.";
   assert.ok(readme.includes(disclosure));
   assert.ok(devpost.includes(disclosure));
+});
+
+// --- v17: One-page print CSS and SW cache v17 ---
+
+test('v17 @page rule sets print margins for Letter and A4', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  assert.ok(/@page\s*\{[^}]*margin:/.test(css), '@page rule with margin must exist');
+});
+
+test('v17 print hides every interactive panel for strict one-page output', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const printBody = css.slice(css.indexOf('@media print'));
+  const hidden = [
+    'site-header', 'skip-link', 'studio-grid', 'charts-grid', 'insight-grid',
+    'backtest-panel', 'regime-panel', 'rebalance-panel',
+    'regime-correlation-panel', 'drawdown-panel', 'rolling-windows-panel',
+    'cohort-panel', 'export-panel', 'methodology', 'site-footer', 'noscript-warning',
+  ];
+  for (const cls of hidden) {
+    const re = new RegExp(`\\.${cls}[\\s\\S]*?display:\\s*none`);
+    assert.ok(re.test(printBody), `print must hide .${cls}`);
+  }
+});
+
+test('v17 print keeps the executive summary, key metrics, stress summary, and disclaimer visible', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const printBody = css.slice(css.indexOf('@media print'));
+  assert.ok(/\.verdict-strip\s*\{/.test(printBody), 'print must style the verdict strip');
+  assert.ok(/\.notice-banner[\s\S]*?display:\s*block/.test(printBody), 'print must show the educational disclaimer banner');
+  assert.ok(/\.metrics-grid[\s\S]*?repeat\(6,/.test(printBody), 'print must use a compact 6-column metrics grid');
+  assert.ok(/\.metric-card small[\s\S]*?display:\s*none/.test(printBody), 'print must hide metric card descriptions');
+  assert.ok(/\.withdrawal-panel\s*\{/.test(printBody), 'print must style the withdrawal panel');
+});
+
+test('v17 print forces white background and black ink in both light and dark themes', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const printBody = css.slice(css.indexOf('@media print'));
+  assert.ok(/html,[\s\S]*?body\s*\{[^}]*background:\s*white\s*!important/.test(printBody), 'print must force white background with !important');
+  assert.ok(/html,[\s\S]*?body\s*\{[^}]*color:\s*black\s*!important/.test(printBody), 'print must force black text with !important');
+  assert.ok(/\.verdict-card[\s\S]*?background:\s*white\s*!important/.test(printBody), 'verdict cards must force white background');
+  assert.ok(/\.metric-card[\s\S]*?background:\s*white\s*!important/.test(printBody), 'metric cards must force white background');
+  assert.ok(/\.withdrawal-panel[\s\S]*?background:\s*white\s*!important/.test(printBody), 'withdrawal panel must force white background');
+});
+
+test('v17 sw.js cache name is quantscout-offline-v17 and no stale version remains', () => {
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v17`"), 'SW cache name must be quantscout-offline-v17');
+  for (const stale of ['v10', 'v11', 'v12', 'v13', 'v14', 'v15', 'v16']) {
+    const needle = "`${CACHE_PREFIX}" + stale + "`";
+    assert.ok(!sw.includes(needle), `SW must not reference ${stale}`);
+  }
+});
+
+test('v17 README and DEVPOST pack reference quantscout-offline-v17 with no stale v16 cache name', () => {
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  const devpost = readFileSync(new URL('../DEVPOST_SUBMISSION_PACK.md', import.meta.url), 'utf8');
+  assert.ok(readme.includes('quantscout-offline-v17'), 'README must mention quantscout-offline-v17');
+  assert.ok(devpost.includes('quantscout-offline-v17'), 'DEVPOST must mention quantscout-offline-v17');
+  assert.ok(!readme.includes('quantscout-offline-v16'), 'README must not mention stale quantscout-offline-v16');
+  assert.ok(!devpost.includes('quantscout-offline-v16'), 'DEVPOST must not mention stale quantscout-offline-v16');
 });

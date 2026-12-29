@@ -72,25 +72,27 @@ QuantScout is a fully offline static web app that runs every calculation locally
 
 17. Sequence-of-Returns Retirement Stress Comparator (v16): Replays retirees starting in 1929, 1966, 2000 and 2008 on the cited 1928-2025 returns and compares a fixed withdrawal (3.0% to 6.0%, default 4.0%) with a guardrail plan that trims spending 10% in negative-return years, plus an optional 2-year cash buffer. Shows years funded, terminal balance, worst drawdown, lowest annual income, total income, and the highest rate each plan could fund. From 1929 on the default mix, that rate is 4.6% fixed and 4.8% with the guardrail. All figures are nominal because the cited table has no inflation series, and the panel says plainly that this flatters 1966. Includes an interactive SVG chart with a year inspector and an OWASP-safe CSV export. Updates live as weights change.
 
+18. One-Page Print Stylesheet (v17): A dedicated `@media print` block with `@page` margins produces a strict one-page US Letter and A4 printout in both light and dark themes. The printout keeps a compact executive risk summary (six verdict cards in three columns), twelve key risk metrics in a six-column grid with descriptions hidden, the sequence-of-returns withdrawal stress summary cards, and the educational non-advice disclaimer. Every interactive panel, chart, drawer, button, and control is hidden. Dark theme is overridden to forced white background with high-contrast black ink via `!important` rules.
+
 ### Technical Highlights
 
 - Zero external runtime dependencies. No CDNs, no frameworks, no network requests.
 - Fully deterministic engine using seeded pseudo-random number generation (mulberry32, Box-Muller, Cholesky correlation).
 - Hand-built interactive SVG charts (efficient frontier, Monte Carlo fan, backtest growth, withdrawal cohort fan, regime correlation heatmaps, underwater drawdown curve, rolling window CAGR strip plot, retirement cohort balance paths).
 - Light and dark theme with responsive layout at 390px and 1280px, WCAG AA text contrast and 1.4.11 border contrast verified.
-- Service worker enables full offline functionality after first visit (quantscout-offline-v16 cache, strictly prefix-scoped cache reads and deletes via caches.open, ignoreSearch query-string handling, waitUntil-guarded cache writes and skipWaiting/clients.claim lifecycle calls, navigation-only offline fallback).
-- 333 unit tests, all passing.
+- Service worker enables full offline functionality after first visit (quantscout-offline-v17 cache, strictly prefix-scoped cache reads and deletes via caches.open, ignoreSearch query-string handling, waitUntil-guarded cache writes and skipWaiting/clients.claim lifecycle calls, navigation-only offline fallback).
+- 339 unit tests, all passing.
 - Automated check script validates syntax, zero em/en dashes, zero absolute home paths, zero external URLs, and DOM ID parity.
 
 ### Verification
 
-- Test count: 333 tests, 333 passed, 0 failed.
+- Test count: 339 tests, 339 passed, 0 failed.
 - Check count: 4 checks passed, 0 errors, 0 warnings.
 - All JavaScript files pass syntax validation.
 - Zero external runtime URLs confirmed by automated scan.
 - Zero em dashes, zero en dashes, zero absolute home paths in tracked files.
 - 0-byte .nojekyll file present for GitHub Pages compatibility.
-- Headless Chromium verified across 6 configurations (390x844, 1280x800, and 320x700, each in light and dark) with the v16 panel open: 0 console errors, 0 page errors, 0 failed requests, 0 external requests, 0px horizontal overflow, and 0 sub-44px touch targets across the 59 buttons, inputs, selects and summaries measured per configuration. The upgrade from the previous offline cache to quantscout-offline-v16 and an offline reload were also verified.
+- Headless Chromium verified across 6 configurations (390x844, 1280x800, and 320x700, each in light and dark) with the v16 panel open: 0 console errors, 0 page errors, 0 failed requests, 0 external requests, 0px horizontal overflow, and 0 sub-44px touch targets across the 59 buttons, inputs, selects and summaries measured per configuration. The upgrade from the previous offline cache to quantscout-offline-v17 and an offline reload were also verified.
 - Contrast: an automated in-browser WCAG AA scan found 0 color-contrast violations in every configuration, and unit tests pin control border contrast at 3.0:1 or higher in both themes.
 
 ### Verified Default-Portfolio Risk Numbers
