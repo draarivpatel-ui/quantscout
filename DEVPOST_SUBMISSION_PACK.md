@@ -81,12 +81,12 @@ QuantScout is a fully offline static web app that runs every calculation locally
 - Hand-built interactive SVG charts (efficient frontier, Monte Carlo fan, backtest growth, withdrawal cohort fan, regime correlation heatmaps, underwater drawdown curve, rolling window CAGR strip plot, retirement cohort balance paths).
 - Light and dark theme with responsive layout at 390px and 1280px, WCAG AA text contrast and 1.4.11 border contrast verified.
 - Service worker enables full offline functionality after first visit (quantscout-offline-v18 cache, strictly prefix-scoped cache reads and deletes via caches.open, ignoreSearch query-string handling, waitUntil-guarded cache writes and skipWaiting/clients.claim lifecycle calls, navigation-only offline fallback).
-- 348 unit tests, all passing.
+- 352 unit tests, all passing.
 - Automated check script validates syntax, zero em/en dashes, zero absolute home paths, zero external URLs, and DOM ID parity.
 
 ### Verification
 
-- Test count: 348 tests, 348 passed, 0 failed.
+- Test count: 352 tests, 352 passed, 0 failed.
 - Check count: 4 checks passed, 0 errors, 0 warnings.
 - All JavaScript files pass syntax validation.
 - Zero external runtime URLs confirmed by automated scan.

@@ -36,6 +36,9 @@ import {
   regimeStressTest,
   runHeldOutBacktest,
   runRidgeWalkForward,
+  scenarioDomToEngineInputs,
+  scenarioEngineToHashUnits,
+  scenarioHashToDomValues,
   sharpeRatio,
   toCsv,
 } from './quant.js';
@@ -327,17 +330,17 @@ function readNumberInput(id, fallback, minimum = 0, maximum = Infinity) {
 }
 
 function readInputs() {
-  return {
+  return scenarioDomToEngineInputs({
     initialWealth: readNumberInput('initialWealth', 10000, 0, 1e12),
     monthlyContribution: readNumberInput('monthlyContribution', 250, 0, 1e8),
     goalAmount: readNumberInput('goalAmount', 0, 0, 1e12),
     horizonYears: Math.round(readNumberInput('horizonYears', 20, 5, 30)),
-    inflationRate: readNumberInput('inflationRate', 2.5, 0, 12) / 100,
+    inflationRate: readNumberInput('inflationRate', 2.5, 0, 12),
     feeRate: readNumberInput('feeRate', LOW_INDEX_FEE_RATE, 0, 0.1),
     monthlyExpenses: readNumberInput('monthlyExpenses', 0, 0, 1e8),
     cashSavings: readNumberInput('cashSavings', 0, 0, 1e12),
     riskTolerance: Math.round(readNumberInput('riskTolerance', 5, 1, 10)),
-  };
+  });
 }
 
 function sanitizeVisibleInputs() {
@@ -671,7 +674,9 @@ function paintSyncScenario(sync) {
 
 function copyPortfolioLink() {
   const hash = encodeWeightsToHash(weightArray());
-  const scenarioHash = encodeScenarioToHash(readInputs());
+  // readInputs() returns engine units (inflationRate as a decimal fraction);
+  // the scenario hash stores display units (a percentage), so convert first.
+  const scenarioHash = encodeScenarioToHash(scenarioEngineToHashUnits(readInputs()));
   const fullHash = scenarioHash ? `${hash}&${scenarioHash}` : hash;
   const url = `${window.location.origin}${window.location.pathname}${window.location.search}${fullHash}`;
   const done = () => {
@@ -701,18 +706,19 @@ function restoreFromHash() {
   }
   const scenario = decodeScenarioFromHash(window.location.hash);
   if (scenario) {
+    const domValues = scenarioHashToDomValues(scenario);
     for (const id of scenarioInputIds) {
       if (id === 'feeRate') continue; // feeRate is a select, handled below
       const input = document.querySelector(`#${id}`);
-      if (input && Number.isFinite(scenario[id])) {
-        input.value = id === 'inflationRate' ? scenario[id] : Math.round(scenario[id]);
+      if (input && Number.isFinite(domValues[id])) {
+        input.value = domValues[id];
       }
     }
-    if (Number.isFinite(scenario.feeRate)) {
+    if (Number.isFinite(domValues.feeRate)) {
       const feeSelect = document.querySelector('#feeRate');
       if (feeSelect) {
         const match = Array.from(feeSelect.options).find(
-          (option) => Math.abs(Number(option.value) - scenario.feeRate) < 1e-9,
+          (option) => Math.abs(Number(option.value) - domValues.feeRate) < 1e-9,
         );
         if (match) feeSelect.value = match.value;
       }

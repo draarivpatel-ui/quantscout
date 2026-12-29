@@ -67,6 +67,9 @@ import {
   ridgeForecast,
   runHeldOutBacktest,
   runRidgeWalkForward,
+  scenarioDomToEngineInputs,
+  scenarioEngineToHashUnits,
+  scenarioHashToDomValues,
   sharpeRatio,
   simulateMonteCarlo,
   solveLinearSystem,
@@ -2313,6 +2316,99 @@ test('v18 old weight-only links still decode without a scenario param', () => {
   approximately(weights.usEquities, 50, 0.01);
   const scenario = decodeScenarioFromHash(hash);
   assert.equal(scenario, null);
+});
+
+// --- v18 R2: share-link unit conversions (inflationRate percent vs decimal) ---
+
+test('v18 R2 scenarioDomToEngineInputs converts percent inflation to a decimal fraction', () => {
+  const inputs = scenarioDomToEngineInputs({
+    initialWealth: 48250,
+    inflationRate: 3.4,
+    feeRate: 0.0045,
+    riskTolerance: 8,
+  });
+  assert.equal(inputs.inflationRate, 0.034);
+  assert.equal(inputs.initialWealth, 48250);
+  assert.equal(inputs.feeRate, 0.0045);
+  assert.equal(inputs.riskTolerance, 8);
+  assert.deepEqual(scenarioDomToEngineInputs(null), {});
+  assert.ok(Number.isNaN(scenarioDomToEngineInputs({ inflationRate: NaN }).inflationRate));
+});
+
+test('v18 R2 scenarioEngineToHashUnits restores the percentage the encoder expects', () => {
+  // Regression for the P1 review finding: readInputs() returns 0.025 for a
+  // 2.5% DOM input, and encoding that decimal directly rounded it to inf:0.
+  const engineInputs = scenarioDomToEngineInputs({ inflationRate: 2.5 });
+  assert.equal(engineInputs.inflationRate, 0.025);
+  const fragment = encodeScenarioToHash(scenarioEngineToHashUnits(engineInputs));
+  assert.equal(fragment, 'scenario=inf:2.5');
+  const decoded = decodeScenarioFromHash(`#weights=usEquities:100&${fragment}`);
+  assert.ok(decoded !== null);
+  assert.equal(scenarioHashToDomValues(decoded).inflationRate, 2.5);
+  assert.deepEqual(scenarioEngineToHashUnits(null), {});
+});
+
+test('v18 R2 scenarioHashToDomValues rounds whole-unit fields and keeps rate precision', () => {
+  const domValues = scenarioHashToDomValues({
+    initialWealth: 100.6,
+    horizonYears: 17.4,
+    inflationRate: 2.55,
+    feeRate: 0.00035,
+    riskTolerance: 8,
+    monthlyExpenses: NaN,
+  });
+  assert.deepEqual(domValues, {
+    initialWealth: 101,
+    horizonYears: 17,
+    inflationRate: 2.55,
+    feeRate: 0.00035,
+    riskTolerance: 8,
+  });
+  assert.deepEqual(scenarioHashToDomValues(null), {});
+});
+
+test('v18 R2 share link round-trips all nine fields through the real conversion pipeline', () => {
+  // Display-unit values exactly as the DOM inputs hold them, all non-default.
+  const domValues = {
+    initialWealth: 48250,
+    monthlyContribution: 775,
+    goalAmount: 1500000,
+    horizonYears: 17,
+    inflationRate: 3.4,
+    feeRate: 0.0045,
+    monthlyExpenses: 3100,
+    cashSavings: 12500,
+    riskTolerance: 8,
+  };
+
+  // readInputs(): DOM display units to engine units.
+  const engineInputs = scenarioDomToEngineInputs(domValues);
+  assert.equal(engineInputs.inflationRate, 0.034);
+
+  // copyPortfolioLink(): engine units to hash units, then encode.
+  const fragment = encodeScenarioToHash(scenarioEngineToHashUnits(engineInputs));
+  for (const entry of [
+    'iw:48250',
+    'mc:775',
+    'g:1500000',
+    'h:17',
+    'inf:3.4',
+    'fee:0.0045',
+    'me:3100',
+    'cs:12500',
+    'rt:8',
+  ]) {
+    assert.ok(fragment.includes(entry), `fragment includes ${entry}`);
+  }
+  const hash = `#weights=usEquities:32,internationalEquities:16,treasuryBonds:24,treasuryBills:10,gold:8,realEstateReits:10&${fragment}`;
+
+  // Opening the copied URL: decode, restore DOM values, readInputs() again.
+  const decoded = decodeScenarioFromHash(hash);
+  assert.ok(decoded !== null);
+  const restoredDomValues = scenarioHashToDomValues(decoded);
+  assert.deepEqual(restoredDomValues, domValues);
+  const restoredEngineInputs = scenarioDomToEngineInputs(restoredDomValues);
+  assert.deepEqual(restoredEngineInputs, engineInputs);
 });
 
 // --- v9: Fee-Drag & Rebalancing Policy Comparator ---

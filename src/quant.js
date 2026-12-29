@@ -2274,6 +2274,64 @@ export function decodeScenarioFromHash(hash, defaults = {}) {
   return result;
 }
 
+// Scenario inputs exist in three unit conventions. The DOM inputs, the
+// presets, and the URL hash use display units: inflationRate is a percentage
+// (2.5 means 2.5%) and feeRate is a decimal fraction (0.0003 means 0.03%).
+// The engine (readInputs() output, the Monte Carlo model, the analyzers) uses
+// decimal fractions for rates (inflationRate 0.025). The helpers below convert
+// between the conventions at each boundary so the share-link pipeline
+// round-trips every field exactly while the hash format stays in the display
+// units a person reading the link sees.
+
+/**
+ * Convert display-unit DOM values into engine-unit inputs: inflationRate moves
+ * from a percentage to a decimal fraction and every other field keeps its
+ * value. Non-finite rates are left untouched so the engine's own validation
+ * reports them.
+ */
+export function scenarioDomToEngineInputs(domValues) {
+  if (!domValues || typeof domValues !== 'object') return {};
+  const inputs = { ...domValues };
+  if (Number.isFinite(inputs.inflationRate)) {
+    inputs.inflationRate /= 100;
+  }
+  return inputs;
+}
+
+/**
+ * Convert engine-unit inputs (readInputs() output) into the display units the
+ * scenario hash stores: inflationRate moves from a decimal fraction back to a
+ * percentage. Encoding engine units directly would clamp 0.025 into the
+ * encoder's [0, 12] percentage range and round it to 0.0, silently dropping
+ * the inflation assumption from every share link.
+ */
+export function scenarioEngineToHashUnits(inputs) {
+  if (!inputs || typeof inputs !== 'object') return {};
+  const hashUnits = { ...inputs };
+  if (Number.isFinite(hashUnits.inflationRate)) {
+    hashUnits.inflationRate *= 100;
+  }
+  return hashUnits;
+}
+
+/**
+ * Map decoded hash values back to DOM input values. inflationRate and feeRate
+ * keep their hash precision (a percentage and a decimal fraction); the
+ * whole-unit fields are rounded to integers, matching what the DOM inputs
+ * display and what readInputs() parses back. Non-finite values are skipped.
+ */
+export function scenarioHashToDomValues(scenario) {
+  const domValues = {};
+  if (!scenario || typeof scenario !== 'object') return domValues;
+  for (const [, longKey] of SCENARIO_KEYS) {
+    const value = scenario[longKey];
+    if (!Number.isFinite(value)) continue;
+    domValues[longKey] =
+      longKey === 'inflationRate' || longKey === 'feeRate' ? value : Math.round(value);
+  }
+  return domValues;
+}
+
 // --- Fee-Drag & Rebalancing Policy Comparator (v9) ---
 
 // Expense ratios compared in the v9 comparator: a 0.05% index ETF, a 0.75%
