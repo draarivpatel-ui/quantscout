@@ -8,6 +8,7 @@ import {
   INDEX_ETF_FEE_RATE,
   LOW_INDEX_FEE_RATE,
   HIGH_ACTIVE_FEE_RATE,
+  allocationPercentages,
   analyzeDecisionProfile,
   buildCovarianceMatrix,
   buildCsvRows,
@@ -32,7 +33,6 @@ import {
   parametricValueAtRisk,
   portfolioExpectedReturn,
   portfolioVolatility,
-  quantile,
   regimeStressTest,
   runHeldOutBacktest,
   runRidgeWalkForward,
@@ -263,6 +263,8 @@ const elements = {
   verdictSortino: document.querySelector('#verdictSortino'),
   verdictMcMedian: document.querySelector('#verdictMcMedian'),
   verdictMcP5: document.querySelector('#verdictMcP5'),
+  goalResult: document.querySelector('#goalResult'),
+  goalContext: document.querySelector('#goalContext'),
 };
 
 const scenarioInputIds = [
@@ -646,10 +648,22 @@ function renderVerdictSync(sync) {
 }
 
 function renderVerdictMonteCarlo(scenario) {
-  elements.verdictMcMedian.textContent = formatCurrency(scenario.monteCarlo.final.p50);
-  elements.verdictMcP5.textContent = formatCurrency(
-    quantile(scenario.monteCarlo.finalRealWealths, 0.05),
-  );
+  const { final, pathCount, years } = scenario.monteCarlo;
+  const { goalAmount } = scenario.inputs;
+  elements.verdictMcMedian.textContent = formatCurrency(final.p50);
+  elements.verdictMcP5.textContent = formatCurrency(final.p5);
+  if (final.goalMetCount === null) {
+    elements.goalResult.textContent = 'No goal set';
+    elements.goalContext.textContent = `Year ${years} outcomes in today's dollars`;
+  } else {
+    const gap = Math.round(final.p50) - Math.round(goalAmount);
+    const comparison = gap === 0 ? 'at goal'
+      : `${formatCurrency(Math.abs(gap))} ${gap < 0 ? 'below' : 'above'} goal`;
+    elements.goalResult.textContent =
+      `${final.goalMetCount.toLocaleString('en-US')} of ${pathCount.toLocaleString('en-US')} paths met the goal (${formatPercent(final.goalProbability)})`;
+    elements.goalContext.textContent =
+      `${formatCurrency(goalAmount)} in today's dollars at year ${years} · Median ${comparison}`;
+  }
   document.querySelector('#metricMcCvar95').textContent = formatPercent(
     scenario.monteCarlo.final.cvar95,
     1,
@@ -673,7 +687,7 @@ function paintSyncScenario(sync) {
 }
 
 function copyPortfolioLink() {
-  const hash = encodeWeightsToHash(weightArray());
+  const hash = encodeWeightsToHash(state.allocation);
   // readInputs() returns engine units (inflationRate as a decimal fraction);
   // the scenario hash stores display units (a percentage), so convert first.
   const scenarioHash = encodeScenarioToHash(scenarioEngineToHashUnits(readInputs()));
@@ -687,21 +701,20 @@ function copyPortfolioLink() {
   };
   if (navigator.clipboard?.writeText) {
     navigator.clipboard.writeText(url).then(done, () => {
-      elements.copyLinkStatus.textContent = 'Copy failed';
+      elements.copyLinkStatus.textContent = url;
     });
   } else {
-    elements.copyLinkStatus.textContent = hash;
+    elements.copyLinkStatus.textContent = url;
   }
 }
 
 function restoreFromHash() {
   const decoded = decodeWeightsFromHash(window.location.hash);
   if (decoded) {
-    const normalized = normalizeWeights(decoded);
-    const byId = Object.fromEntries(
-      ASSET_CLASSES.map((asset, index) => [asset.id, normalized[index] * 100]),
+    const percentages = allocationPercentages(decoded);
+    state.allocation = Object.fromEntries(
+      ASSET_CLASSES.map((asset, index) => [asset.id, percentages[index]]),
     );
-    state.allocation = byId;
     state.selectedPreset = null;
   }
   const scenario = decodeScenarioFromHash(window.location.hash);
@@ -889,9 +902,10 @@ function renderMonteCarloChart(scenario) {
     .map((point) => `L${xScale(point.x).toFixed(2)},${yScale(point.y).toFixed(2)}`)
     .join(' ')} Z`;
   const final = scenario.monteCarlo.final;
+  const paths = scenario.monteCarlo.pathCount.toLocaleString('en-US');
   const goalText = final.goalProbability === null
-    ? 'No goal set'
-    : `${(final.goalProbability * 100).toFixed(0)}% goal probability`;
+    ? `${paths} seeded paths with no goal set`
+    : `${formatPercent(final.goalProbability)} met the goal across ${paths} seeded paths`;
 
   const svg = svgElement('svg', {
     viewBox: `0 0 ${width} ${height}`,
@@ -986,15 +1000,10 @@ function renderMonteCarloChart(scenario) {
       }, `goal ${compactCurrencyFormatter.format(goal)}`),
     );
   }
-  svg.append(
-    svgElement('text', { class: 'chart-legend-label', x: margin.left + 8, y: margin.top + 12, 'text-anchor': 'start' }, 'P90'),
-    svgElement('text', { class: 'chart-legend-label', x: margin.left + 8, y: margin.top + 30, 'text-anchor': 'start' }, 'P50'),
-    svgElement('text', { class: 'chart-legend-label', x: margin.left + 8, y: margin.top + 48, 'text-anchor': 'start' }, 'P10'),
-  );
   elements.monteCarloChart.replaceChildren(svg);
 
   elements.monteCarloSummary.textContent =
-    `After ${years} years in today's dollars: P10 ${formatCurrency(final.p10)}, median ${formatCurrency(final.p50)}, P90 ${formatCurrency(final.p90)} · ${goalText} across ${MONTE_CARLO_PATHS.toLocaleString()} seeded paths.`;
+    `Year ${years} in today's dollars. P5 ${formatCurrency(final.p5)}, P10 ${formatCurrency(final.p10)}, median ${formatCurrency(final.p50)}, P90 ${formatCurrency(final.p90)}. ${goalText}.`;
 }
 
 function renderFeeComparison(scenario) {
@@ -2981,6 +2990,8 @@ function buildReport(scenario) {
         goalProbability: point.goalProbability === null ? null : roundMetric(point.goalProbability, 4),
       })),
       final: {
+        p5: roundMetric(scenario.monteCarlo.final.p5, 2),
+        goalMetCount: scenario.monteCarlo.final.goalMetCount,
         p10: roundMetric(scenario.monteCarlo.final.p10, 2),
         p50: roundMetric(scenario.monteCarlo.final.p50, 2),
         p90: roundMetric(scenario.monteCarlo.final.p90, 2),
@@ -3148,7 +3159,9 @@ ${allocationRows}
 |---:|---:|---:|---:|
 ${percentileRows}
 
-Final goal probability: **${report.monteCarlo.final.goalProbability === null ? 'not applicable' : formatPercent(report.monteCarlo.final.goalProbability, 0)}**
+Terminal P5 **${formatCurrency(report.monteCarlo.final.p5)}**. The shaded fan spans P10 to P90.
+
+${report.monteCarlo.final.goalMetCount === null ? 'No goal set.' : `**${report.monteCarlo.final.goalMetCount} of ${report.monteCarlo.pathCount}** paths met the goal at the horizon (${formatPercent(report.monteCarlo.final.goalProbability)}).`}
 
 ## Fee drag, median outcomes in today's dollars
 

@@ -1177,6 +1177,8 @@ export function createMonteCarloSimulation({
       percentilesByYear,
       final: {
         ...finalSummary,
+        p5: quantile(finalRealWealths, 0.05),
+        goalMetCount: goalAmount > 0 ? goalReachCountsByYear[years] : null,
         standardDeviation: Math.sqrt(finalVariance),
         goalProbability: goalAmount > 0 ? goalReachCountsByYear[years] / paths : null,
         cvar95: finalCvar95,
@@ -1942,6 +1944,16 @@ export function buildCsvRows(report) {
     ['95% historical CVaR (Expected Shortfall)', report.portfolioMetrics.valueAtRisk.historicalCvar95],
     ['95% Monte Carlo CVaR (Expected Shortfall)', report.portfolioMetrics.monteCarloCvar95],
   );
+  if (report.monteCarlo) {
+    const { final, pathCount } = report.monteCarlo;
+    rows.push(
+      [],
+      ["Monte Carlo in today's dollars", 'Horizon years', 'Goal', 'Paths meeting goal', 'Paths'],
+      ['Terminal wealth', report.inputs.horizonYears, report.inputs.goalAmount || 'No goal', final.goalMetCount ?? 'N/A', pathCount],
+      ['P5', 'P10', 'Median', 'P90'],
+      [final.p5, final.p10, final.p50, final.p90],
+    );
+  }
   if (report.rebalanceComparator) {
     const comparator = report.rebalanceComparator;
     rows.push(
@@ -2149,17 +2161,21 @@ const HASH_PARAM = 'weights';
 const HASH_KEY_SEPARATOR = ':';
 const HASH_ENTRY_SEPARATOR = ',';
 
-/**
- * Encode portfolio weights into a compact URL hash string. Keys are the asset
- * IDs in ASSET_CLASSES order; values are percentages rounded to two decimals.
- * Only whitelisted asset IDs are emitted.
- */
+// Slider rebalancing already produces percentages totaling 100 within floating
+// point noise. Keep those exact numbers on both sides of a share link.
+// Older links and callers can still supply arbitrary relative weights.
+export function allocationPercentages(weights, assets = ASSET_CLASSES) {
+  const values = toWeightArray(weights, assets);
+  const total = values.reduce((sum, value) => sum + value, 0);
+  if (Math.abs(total - 100) <= 1e-12) return values;
+  return normalizeWeights(values, assets).map((weight) => weight * 100);
+}
+
 export function encodeWeightsToHash(weights, assets = ASSET_CLASSES) {
-  const normalized = normalizeWeights(weights, assets);
-  const entries = assets.map((asset, index) => {
-    const percent = Number((normalized[index] * 100).toFixed(2));
-    return `${asset.id}${HASH_KEY_SEPARATOR}${percent}`;
-  });
+  const percentages = allocationPercentages(weights, assets);
+  const entries = assets.map((asset, index) =>
+    `${asset.id}${HASH_KEY_SEPARATOR}${percentages[index]}`,
+  );
   return `#${HASH_PARAM}=${entries.join(HASH_ENTRY_SEPARATOR)}`;
 }
 

@@ -76,8 +76,12 @@
           <div class="verdict-card">
             <span class="verdict-label">Monte Carlo 5th percentile</span>
             <strong id="verdictMcP5">$61,646</strong>
-            <small>Today's dollars at the horizon</small>
+            <small>P5 in today's dollars. The fan starts at P10.</small>
           </div>
+        </div>
+        <div class="goal-outcome" role="status" aria-atomic="true">
+          <strong id="goalResult">39 of 1,000 paths met the goal (3.9%)</strong>
+          <span id="goalContext">$150,000 in today's dollars at year 20 · Median $56,705 below goal</span>
         </div>
       </section>
 
@@ -268,11 +272,11 @@
             <div>
               <h2>Monte Carlo wealth fan</h2>
             </div>
-            <span class="legend-chip">P10 to P90 band</span>
+            <span class="legend-chip">P10 to P90 band · P50 line</span>
           </div>
-          <div class="chart-frame" id="monteCarloChart" role="img" aria-label="Monte Carlo percentile fan chart"></div>
+          <div class="chart-frame" id="monteCarloChart" role="img" aria-label="Monte Carlo wealth fan with P10 to P90 band and median line" aria-describedby="monteCarloSummary"></div>
           <p class="chart-caption" id="monteCarloSummary">
-            After 20 years in today's dollars: P10 $66,878, median $93,295, P90 $133,215 · 4% goal probability across 1,000 seeded paths.
+            Year 20 in today's dollars. P5 $61,646, P10 $66,878, median $93,295, P90 $133,215. 3.9% met the goal across 1,000 seeded paths.
           </p>
         </article>
       </section>

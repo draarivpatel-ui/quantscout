@@ -22,6 +22,7 @@ import {
   REAL_DOLLAR_BASIS,
   REBALANCE_WINDOW,
   STRESS_REGIMES,
+  allocationPercentages,
   analyzeDecisionProfile,
   backtestWeights,
   buildCovarianceMatrix,
@@ -1425,9 +1426,9 @@ test('pre-populated Monte Carlo verdict values match the seeded default run', ()
     assert.equal(match[1], value, `#${id} pre-populated value drifts from the seeded run`);
   }
   const summary =
-    `After 20 years in today's dollars: P10 ${currency(simulation.final.p10)}, ` +
-    `median ${currency(simulation.final.p50)}, P90 ${currency(simulation.final.p90)} · ` +
-    `${(simulation.final.goalProbability * 100).toFixed(0)}% goal probability across 1,000 seeded paths.`;
+    `Year 20 in today's dollars. P5 ${currency(simulation.final.p5)}, P10 ${currency(simulation.final.p10)}, ` +
+    `median ${currency(simulation.final.p50)}, P90 ${currency(simulation.final.p90)}. ` +
+    `${(simulation.final.goalProbability * 100).toFixed(1)}% met the goal across 1,000 seeded paths.`;
   assert.ok(markup.includes(summary), 'monteCarloSummary pre-populated text drifts');
 });
 
@@ -1448,7 +1449,7 @@ test('pre-populated assistant summary matches the default decision profile', () 
   assert.equal(match[1], decision.summary);
 });
 
-test('WCAG 1.4.11 border contrast, live status role, and v18 navigation-only SW hold', () => {
+test('WCAG 1.4.11 border contrast, live status role, and v19 navigation-only SW hold', () => {
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
@@ -1490,7 +1491,7 @@ test('WCAG 1.4.11 border contrast, live status role, and v18 navigation-only SW 
     }
   }
   assert.ok(/id="calculationStatus"[^>]*role="status"[^>]*aria-live="polite"/.test(html), 'status pill must expose polite status role');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v18`"), 'SW cache version bumped to v18');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v19`"), 'SW cache version bumped to v19');
   assert.ok(sw.includes("event.request.mode === 'navigate'"), 'SW fallback restricted to navigations');
   assert.ok(sw.includes('ignoreSearch: true'), 'SW cache.match uses ignoreSearch for query-string navigations');
 });
@@ -1910,11 +1911,11 @@ test('buildCsvRows includes CVaR metrics in the key metrics section', () => {
 
 // --- Service worker behavioral tests ---
 
-test('sw.js v18: cache name, waitUntil wrapping, scoped reads, synchronous cache.put guard', () => {
+test('sw.js v19: cache name, waitUntil wrapping, scoped reads, synchronous cache.put guard', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
 
-  // Cache name is v18.
-  assert.ok(sw.includes("`${CACHE_PREFIX}v18`"), 'SW cache name is quantscout-offline-v18');
+  // Cache name is v19.
+  assert.ok(sw.includes("`${CACHE_PREFIX}v19`"), 'SW cache name is quantscout-offline-v19');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v9`"), 'SW no longer references v9');
 
   // skipWaiting is inside install waitUntil chain.
@@ -2206,12 +2207,75 @@ test('decodeWeightsFromHash normalizes non-100 sums through normalizeWeights dow
   approximately(normalized[0], 0.32, 1e-12);
 });
 
-test('encodeWeightsToHash emits values rounded to two decimal places', () => {
-  const hash = encodeWeightsToHash([1 / 3, 1 / 3, 1 / 3, 0, 0, 0]);
-  const decoded = decodeWeightsFromHash(hash);
-  assert.ok(decoded !== null);
-  // Each value is 33.33 after rounding.
-  approximately(decoded.usEquities, 33.33, 0.001);
+test('encodeWeightsToHash retains fractional percentages beyond two decimals', () => {
+  const decoded = decodeWeightsFromHash(encodeWeightsToHash([1 / 3, 1 / 3, 1 / 3, 0, 0, 0]));
+  approximately(decoded.usEquities, 100 / 3, 1e-12);
+});
+
+test('a slider edit survives repeated copies with identical seeded terminal wealth', () => {
+  const scale = (100 - 15.1) / 85;
+  const original = [15.1, ...[6, 35, 35, 5, 4].map((weight) => weight * scale)];
+  const hash = encodeWeightsToHash(original);
+  const restored = allocationPercentages(decodeWeightsFromHash(hash));
+  assert.deepEqual(restored, original);
+  assert.equal(encodeWeightsToHash(restored), hash);
+  const run = (percentages) => simulateMonteCarlo({
+    ...DEFAULT_SCENARIO, initialWealth: 17300, monthlyContribution: 425,
+    goalAmount: 135000, years: 17, inflationRate: 3.7 / 100, annualFeeRate: 0.005,
+    weights: normalizeWeights(percentages.map((value) => value / 100)),
+  });
+  const before = run(original);
+  assert.equal(Math.round(before.final.p50), 101668);
+  assert.deepEqual(run(restored).finalRealWealths, before.finalRealWealths);
+});
+
+test('relative and legacy weights still restore as percentages', () => {
+  assert.deepEqual(allocationPercentages([1, 1, 0, 0, 0, 0]), [50, 50, 0, 0, 0, 0]);
+  const legacy = [15.1, 5.99, 34.96, 34.96, 4.99, 4];
+  assert.deepEqual(allocationPercentages(legacy), legacy);
+  assert.deepEqual(allocationPercentages([1e308, 1e308, 0, 0, 0, 0]), [50, 50, 0, 0, 0, 0]);
+});
+
+test('verdict and fan use the same terminal sample for P5, P10 and goal hits', () => {
+  const run = simulateMonteCarlo({ ...DEFAULT_SCENARIO, goalAmount: 150000 });
+  const { final, finalRealWealths } = run;
+  const hits = finalRealWealths.filter((value) => value >= 150000).length;
+  assert.equal(hits, 39);
+  assert.equal(final.goalMetCount, hits);
+  assert.equal(final.goalProbability, hits / run.pathCount);
+  assert.equal(final.p5, quantile(finalRealWealths, 0.05));
+  assert.equal(Math.round(final.p5), 61646);
+  assert.equal(Math.round(final.p10), 66878);
+  assert.equal(final.p10, run.percentilesByYear.at(-1).p10);
+  const markup = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.ok(markup.includes('P10 to P90 band · P50 line'));
+  assert.ok(markup.includes('39 of 1,000 paths met the goal (3.9%)'));
+  assert.ok(markup.includes("150,000 in today's dollars at year 20 · Median $56,705 below goal"));
+});
+
+test('a missing goal is distinct from zero hits and universal success', () => {
+  for (const [goalAmount, hits] of [[0, null], [1e12, 0], [1, 37]]) {
+    const { final } = simulateMonteCarlo({ ...DEFAULT_SCENARIO, goalAmount, paths: 37 });
+    assert.equal(final.goalMetCount, hits);
+    assert.equal(final.goalProbability, hits === null ? null : hits / 37);
+  }
+});
+
+test('CSV labels terminal P5 separately from the fan and keeps zero hits numeric', () => {
+  const report = {
+    assetAssumptions: [], portfolioMetrics: { valueAtRisk: {} },
+    inputs: { horizonYears: 5, goalAmount: 120 },
+    monteCarlo: { pathCount: 37, final: { p5: 45, p10: 50, p50: 75, p90: 95, goalMetCount: 0 } },
+  };
+  const rows = buildCsvRows(report);
+  assert.deepEqual(rows.slice(-3), [
+    ['Terminal wealth', 5, 120, 0, 37],
+    ['P5', 'P10', 'Median', 'P90'],
+    [45, 50, 75, 95],
+  ]);
+  report.inputs.goalAmount = 0;
+  report.monteCarlo.final.goalMetCount = null;
+  assert.deepEqual(buildCsvRows(report).at(-3), ['Terminal wealth', 5, 'No goal', 'N/A', 37]);
 });
 
 // --- v18: Shareable scenario link preserves full inputs ---
@@ -2721,11 +2785,11 @@ test('v9 comparator is painted synchronously on first paint', () => {
   assert.ok(computeBody.includes('compareExpenseRatioDrag'), 'sync scenario must compute the fee drag');
 });
 
-test('v18 sw.js keeps the cache strictly prefix-scoped to quantscout-offline-', () => {
+test('v19 sw.js keeps the cache strictly prefix-scoped to quantscout-offline-', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   assert.ok(sw.includes("const CACHE_PREFIX = 'quantscout-offline-';"), 'cache prefix must be quantscout-offline-');
   assert.ok(sw.includes('key.startsWith(CACHE_PREFIX)'), 'activate must delete only prefixed caches');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v18`"), 'cache name must be quantscout-offline-v18');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v19`"), 'cache name must be quantscout-offline-v19');
   assert.ok(sw.includes('ignoreSearch: true'), 'ignoreSearch must stay enabled');
   assert.ok(!/caches\.match\(/.test(sw), 'no origin-wide caches.match() calls');
 });
@@ -3018,9 +3082,9 @@ test('v10 print styles keep the withdrawal panel summary visible and hide the ra
   assert.ok(/\.withdrawal-panel \.chart-frame[\s\S]*?display:\s*none/.test(printBody), 'print must hide the withdrawal chart frame for one-page output');
 });
 
-test('v18 sw.js precaches src/withdrawal.js under the v18 cache name', () => {
+test('v19 sw.js precaches src/withdrawal.js under the v19 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v18`"), 'cache name must be quantscout-offline-v18');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v19`"), 'cache name must be quantscout-offline-v19');
   assert.ok(sw.includes("'src/withdrawal.js'"), 'sw.js must precache src/withdrawal.js');
 });
 
@@ -3442,9 +3506,9 @@ test('v11 print styles hide the entire regime-correlation panel for one-page out
   assert.ok(/\.regime-correlation-panel[\s\S]*?display:\s*none/.test(printBody), 'print must hide the entire regime-correlation panel');
 });
 
-test('v18 sw.js precaches src/regime-correlation.js under the v18 cache name', () => {
+test('v19 sw.js precaches src/regime-correlation.js under the v19 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v18`"), 'cache name must be quantscout-offline-v18');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v19`"), 'cache name must be quantscout-offline-v19');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v10`"), 'SW no longer references v10');
   assert.ok(sw.includes("'src/regime-correlation.js'"), 'sw.js must precache src/regime-correlation.js');
   // Existing guarantees still hold.
@@ -3886,9 +3950,9 @@ test('v12 print styles hide the entire drawdown panel for one-page output', () =
   assert.ok(/\.drawdown-panel[\s\S]*?display:\s*none/.test(printBody), 'print must hide the entire drawdown panel');
 });
 
-test('v18 sw.js precaches src/drawdown-recovery.js under the v18 cache name', () => {
+test('v19 sw.js precaches src/drawdown-recovery.js under the v19 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v18`"), 'cache name must be quantscout-offline-v18');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v19`"), 'cache name must be quantscout-offline-v19');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v12`"), 'SW no longer references v12');
   assert.ok(sw.includes("'src/drawdown-recovery.js'"), 'sw.js must precache src/drawdown-recovery.js');
   // Existing guarantees still hold.
@@ -4258,9 +4322,9 @@ test('v13 print styles hide the entire rolling-windows panel for one-page output
   assert.ok(/\.rolling-windows-panel[\s\S]*?display:\s*none/.test(printBody), 'print must hide the entire rolling-windows panel');
 });
 
-test('v18 sw.js precaches src/rolling-windows.js under the v18 cache name', () => {
+test('v19 sw.js precaches src/rolling-windows.js under the v19 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v18`"), 'cache name must be quantscout-offline-v18');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v19`"), 'cache name must be quantscout-offline-v19');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v12`"), 'SW no longer references v12');
   assert.ok(sw.includes("'src/rolling-windows.js'"), 'sw.js must precache src/rolling-windows.js');
   // Existing guarantees still hold.
@@ -4558,7 +4622,7 @@ test('v16 touch targets are at least 44px and print hides the entire cohort pane
   assert.ok(/\.cohort-panel[\s\S]*?display:\s*none/.test(print), 'print must hide the entire cohort panel for one-page output');
 });
 
-test('v18 sw.js precaches src/sequence-cohorts.js and every other src module', () => {
+test('v19 sw.js precaches src/sequence-cohorts.js and every other src module', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   for (const name of readdirSync(fileURLToPath(new URL('../src/', import.meta.url)))) {
     assert.ok(sw.includes(`'src/${name}'`), `sw.js must precache src/${name}`);
@@ -4581,7 +4645,7 @@ test('v16 README states the pinned cohort results and the AI disclosure', () => 
   assert.ok(devpost.includes(disclosure));
 });
 
-// --- v18: One-page print CSS and SW cache v18 ---
+// --- v19: One-page print CSS and SW cache v19 ---
 
 test('v18 @page rule sets print margins for Letter and A4', () => {
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
@@ -4623,20 +4687,20 @@ test('v18 print forces white background and black ink in both light and dark the
   assert.ok(/\.withdrawal-panel[\s\S]*?background:\s*white\s*!important/.test(printBody), 'withdrawal panel must force white background');
 });
 
-test('v18 sw.js cache name is quantscout-offline-v18 and no stale version remains', () => {
+test('v19 sw.js cache name is quantscout-offline-v19 and no stale version remains', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v18`"), 'SW cache name must be quantscout-offline-v18');
-  for (const stale of ['v10', 'v11', 'v12', 'v13', 'v14', 'v15', 'v16', 'v17']) {
+  assert.ok(sw.includes("`${CACHE_PREFIX}v19`"), 'SW cache name must be quantscout-offline-v19');
+  for (const stale of ['v10', 'v11', 'v12', 'v13', 'v14', 'v15', 'v16', 'v17', 'v18']) {
     const needle = "`${CACHE_PREFIX}" + stale + "`";
     assert.ok(!sw.includes(needle), `SW must not reference ${stale}`);
   }
 });
 
-test('v18 README and DEVPOST pack reference quantscout-offline-v18 with no stale v17 cache name', () => {
+test('v19 README and DEVPOST pack reference quantscout-offline-v19 with no stale v18 cache name', () => {
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
   const devpost = readFileSync(new URL('../DEVPOST_SUBMISSION_PACK.md', import.meta.url), 'utf8');
-  assert.ok(readme.includes('quantscout-offline-v18'), 'README must mention quantscout-offline-v18');
-  assert.ok(devpost.includes('quantscout-offline-v18'), 'DEVPOST must mention quantscout-offline-v18');
-  assert.ok(!readme.includes('quantscout-offline-v17'), 'README must not mention stale quantscout-offline-v17');
-  assert.ok(!devpost.includes('quantscout-offline-v17'), 'DEVPOST must not mention stale quantscout-offline-v17');
+  assert.ok(readme.includes('quantscout-offline-v19'), 'README must mention quantscout-offline-v19');
+  assert.ok(devpost.includes('quantscout-offline-v19'), 'DEVPOST must mention quantscout-offline-v19');
+  assert.ok(!readme.includes('quantscout-offline-v18'), 'README must not mention stale quantscout-offline-v18');
+  assert.ok(!devpost.includes('quantscout-offline-v18'), 'DEVPOST must not mention stale quantscout-offline-v18');
 });

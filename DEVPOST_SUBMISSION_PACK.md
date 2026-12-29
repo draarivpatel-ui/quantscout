@@ -54,7 +54,7 @@ QuantScout is a fully offline static web app that runs every calculation locally
 
 8. Historical Regime Stress Test: Six crisis windows (1973-1974 oil crisis, 1987 Black Monday, 2000-2002 dot-com crash, 2008 GFC, 2020 COVID shock, 2022 rate-hike drawdown) replayed from the cited 1928-2025 return series. Shows cumulative return, peak-to-trough max drawdown, and worst single year for your portfolio against an equal-weight benchmark. Updates live as weights change. Zero fabricated numbers.
 
-9. Shareable Portfolio Link: One-click copy encodes current weights into a validated URL hash with strict key whitelisting, sum-to-100% normalization, and graceful malformed-hash dismissal. Zero backend required.
+9. Shareable Portfolio Link: One-click copy encodes full-precision weights and nine scenario inputs into a validated URL hash with strict key whitelisting, sum-to-100% normalization, and graceful malformed-hash dismissal. Zero backend required.
 
 10. Explainable Decision Assistant: Transparent concentration, risk-capacity, recurring-fee, short-horizon, and emergency-fund rules with evidence and plain-English explanations.
 
@@ -80,19 +80,19 @@ QuantScout is a fully offline static web app that runs every calculation locally
 - Fully deterministic engine using seeded pseudo-random number generation (mulberry32, Box-Muller, Cholesky correlation).
 - Hand-built interactive SVG charts (efficient frontier, Monte Carlo fan, backtest growth, withdrawal cohort fan, regime correlation heatmaps, underwater drawdown curve, rolling window CAGR strip plot, retirement cohort balance paths).
 - Light and dark theme with responsive layout at 390px and 1280px, WCAG AA text contrast and 1.4.11 border contrast verified.
-- Service worker enables full offline functionality after first visit (quantscout-offline-v18 cache, strictly prefix-scoped cache reads and deletes via caches.open, ignoreSearch query-string handling, waitUntil-guarded cache writes and skipWaiting/clients.claim lifecycle calls, navigation-only offline fallback).
-- 352 unit tests, all passing.
+- Service worker enables full offline functionality after first visit (quantscout-offline-v19 cache, strictly prefix-scoped cache reads and deletes via caches.open, ignoreSearch query-string handling, waitUntil-guarded cache writes and skipWaiting/clients.claim lifecycle calls, navigation-only offline fallback).
+- 357 unit tests, all passing.
 - Automated check script validates syntax, zero em/en dashes, zero absolute home paths, zero external URLs, and DOM ID parity.
 
 ### Verification
 
-- Test count: 352 tests, 352 passed, 0 failed.
+- Test count: 357 tests, 357 passed, 0 failed.
 - Check count: 4 checks passed, 0 errors, 0 warnings.
 - All JavaScript files pass syntax validation.
 - Zero external runtime URLs confirmed by automated scan.
 - Zero em dashes, zero en dashes, zero absolute home paths in tracked files.
 - 0-byte .nojekyll file present for GitHub Pages compatibility.
-- Headless Chromium verified across 6 configurations (390x844, 1280x800, and 320x700, each in light and dark) with the v16 panel open: 0 console errors, 0 page errors, 0 failed requests, 0 external requests, 0px horizontal overflow, and 0 sub-44px touch targets across the 59 buttons, inputs, selects and summaries measured per configuration. The upgrade from the previous offline cache to quantscout-offline-v18 and an offline reload were also verified.
+- The app was tested at 390x844, 1280x800 and 320x700 in light and dark modes with the retirement comparator open. No horizontal overflow or console errors appeared. The browser upgraded to quantscout-offline-v19 and reloaded a shared scenario offline.
 - Contrast: an automated in-browser WCAG AA scan found 0 color-contrast violations in every configuration, and unit tests pin control border contrast at 3.0:1 or higher in both themes.
 
 ### Verified Default-Portfolio Risk Numbers
