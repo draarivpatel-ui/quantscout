@@ -20,7 +20,7 @@ https://github.com/draarivpatel-ui/quantscout
 
 ## Demo Video URL
 
-https://youtu.be/cFCviyy3NPk
+https://youtu.be/UcCTEfMsnTs
 
 ## Short Description (280 characters)
 
