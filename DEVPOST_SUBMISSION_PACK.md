@@ -189,7 +189,7 @@ At 5.0% the 1929 fixed plan runs short in 1952 and the guardrail plan in 1955. T
 
 ### AI-Assisted Development Disclosure
 
-This project was developed by a solo developer with AI assistance. AI coding tools wrote most of the code and tests under Aariv's direction. They also helped write the text. The app itself calls no AI service. Its only learned model is the ridge regression described in the README. All code was validated by an automated test suite run locally before submission. We disclose this in accordance with the hackathon rules allowing AI tools.
+This project was developed by a solo developer with AI assistance. AI coding tools wrote most of the code and tests under solo human direction. They also helped write the text. The app itself calls no AI service. Its only learned model is the ridge regression described in the README. All code was validated by an automated test suite run locally before submission. We disclose this in accordance with the hackathon rules allowing AI tools.
 
 ### Educational Disclaimer
 

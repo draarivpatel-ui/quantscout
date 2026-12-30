@@ -4640,7 +4640,7 @@ test('v16 README states the pinned cohort results and the AI disclosure', () => 
       assert.ok(devpost.includes(row), `DEVPOST is missing: ${row}`);
     }
   }
-  const disclosure = "AI coding tools wrote most of the code and tests under Aariv's direction.";
+  const disclosure = "AI coding tools wrote most of the code and tests under solo human direction.";
   assert.ok(readme.includes(disclosure));
   assert.ok(devpost.includes(disclosure));
 });
