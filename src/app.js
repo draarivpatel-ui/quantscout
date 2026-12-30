@@ -202,6 +202,8 @@ const state = {
   renderController: null,
   renderVersion: 0,
   latestReport: null,
+  pendingExport: null,
+  lastInputSignature: null,
 };
 
 const elements = {
@@ -3223,7 +3225,26 @@ function downloadFile(filename, contents, mimeType) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function currentInputSignature() {
+  return JSON.stringify({
+    inputs: readInputs(),
+    allocation: state.allocation,
+    withdrawalRate: state.withdrawalRate,
+  });
+}
+
+function requestExport(action) {
+  const renderPending = state.renderTimer !== null || state.renderController !== null;
+  if (renderPending || !state.latestReport) {
+    state.pendingExport = action;
+    if (!renderPending) scheduleRender(true);
+    return;
+  }
+  action();
+}
+
 function render() {
+  state.renderTimer = null;
   state.renderController?.abort();
   const controller = new AbortController();
   const renderVersion = state.renderVersion + 1;
@@ -3237,6 +3258,7 @@ function render() {
   // Synchronous metrics paint immediately, before any async Monte Carlo chunk.
   const sync = computeSyncScenario(readInputs(), normalizeWeights(weightArray()));
   paintSyncScenario(sync);
+  state.lastInputSignature = currentInputSignature();
 
   computeScenario(controller.signal, sync)
     .then((scenario) => {
@@ -3250,6 +3272,9 @@ function render() {
       updatePresetPressedStates();
       elements.calculationStatus.textContent = 'Updated';
       if (state.renderController === controller) state.renderController = null;
+      const pending = state.pendingExport;
+      state.pendingExport = null;
+      if (pending) pending();
     })
     .catch((error) => {
       if (controller.signal.aborted || renderVersion !== state.renderVersion || error?.name === 'AbortError') return;
@@ -3304,7 +3329,13 @@ function initializeEvents() {
   scenarioInputIds.forEach((id) => {
     const input = document.querySelector(`#${id}`);
     input.addEventListener('input', () => scheduleRender());
-    input.addEventListener('change', () => scheduleRender(true));
+    input.addEventListener('change', () => {
+      // Blur fires change after input already rendered the same normalized
+      // values. Skip the redundant recalculation so the fresh report is not
+      // cleared out from under an export click.
+      if (currentInputSignature() === state.lastInputSignature) return;
+      scheduleRender(true);
+    });
   });
 
   elements.themeToggle.addEventListener('click', () => {
@@ -3312,38 +3343,41 @@ function initializeEvents() {
   });
 
   elements.exportJson.addEventListener('click', () => {
-    if (!state.latestReport) return;
-    downloadFile(
-      'quantscout-decision-report.json',
-      `${JSON.stringify(state.latestReport, null, 2)}\n`,
-      'application/json',
-    );
+    requestExport(() => {
+      downloadFile(
+        'quantscout-decision-report.json',
+        `${JSON.stringify(state.latestReport, null, 2)}\n`,
+        'application/json',
+      );
+    });
   });
 
   elements.exportMarkdown.addEventListener('click', () => {
-    if (!state.latestReport) return;
-    downloadFile(
-      'quantscout-decision-report.md',
-      markdownReport(state.latestReport),
-      'text/markdown',
-    );
+    requestExport(() => {
+      downloadFile(
+        'quantscout-decision-report.md',
+        markdownReport(state.latestReport),
+        'text/markdown',
+      );
+    });
   });
 
   elements.exportCsv.addEventListener('click', () => {
-    if (!state.latestReport) return;
-    downloadFile(
-      'quantscout-decision-report.csv',
-      toCsv(buildCsvRows(state.latestReport)),
-      'text/csv',
-    );
+    requestExport(() => {
+      downloadFile(
+        'quantscout-decision-report.csv',
+        toCsv(buildCsvRows(state.latestReport)),
+        'text/csv',
+      );
+    });
   });
 
   elements.copyLink.addEventListener('click', copyPortfolioLink);
 
-  elements.exportRegimeCorrelationCsv.addEventListener('click', exportRegimeCorrelationCsv);
-  elements.exportDrawdownCsv.addEventListener('click', exportDrawdownCsv);
-  elements.exportRollingWindowsCsv.addEventListener('click', exportRollingWindowsCsv);
-  elements.exportCohortCsv.addEventListener('click', exportCohortCsv);
+  elements.exportRegimeCorrelationCsv.addEventListener('click', () => requestExport(exportRegimeCorrelationCsv));
+  elements.exportDrawdownCsv.addEventListener('click', () => requestExport(exportDrawdownCsv));
+  elements.exportRollingWindowsCsv.addEventListener('click', () => requestExport(exportRollingWindowsCsv));
+  elements.exportCohortCsv.addEventListener('click', () => requestExport(exportCohortCsv));
 
   // The chart is sized from its container, which has no width while the panel
   // is collapsed, so the panel is painted each time it opens.

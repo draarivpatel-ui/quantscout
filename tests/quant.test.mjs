@@ -1449,7 +1449,7 @@ test('pre-populated assistant summary matches the default decision profile', () 
   assert.equal(match[1], decision.summary);
 });
 
-test('WCAG 1.4.11 border contrast, live status role, and v20 navigation-only SW hold', () => {
+test('WCAG 1.4.11 border contrast, live status role, and v21 navigation-only SW hold', () => {
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
@@ -1491,7 +1491,7 @@ test('WCAG 1.4.11 border contrast, live status role, and v20 navigation-only SW 
     }
   }
   assert.ok(/id="calculationStatus"[^>]*role="status"[^>]*aria-live="polite"/.test(html), 'status pill must expose polite status role');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v20`"), 'SW cache version bumped to v20');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v21`"), 'SW cache version bumped to v21');
   assert.ok(sw.includes("event.request.mode === 'navigate'"), 'SW fallback restricted to navigations');
   assert.ok(sw.includes('ignoreSearch: true'), 'SW cache.match uses ignoreSearch for query-string navigations');
 });
@@ -1911,11 +1911,11 @@ test('buildCsvRows includes CVaR metrics in the key metrics section', () => {
 
 // --- Service worker behavioral tests ---
 
-test('sw.js v20: cache name, waitUntil wrapping, scoped reads, synchronous cache.put guard', () => {
+test('sw.js v21: cache name, waitUntil wrapping, scoped reads, synchronous cache.put guard', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
 
-  // Cache name is v20.
-  assert.ok(sw.includes("`${CACHE_PREFIX}v20`"), 'SW cache name is quantscout-offline-v20');
+  // Cache name is v21.
+  assert.ok(sw.includes("`${CACHE_PREFIX}v21`"), 'SW cache name is quantscout-offline-v21');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v9`"), 'SW no longer references v9');
 
   // skipWaiting is inside install waitUntil chain.
@@ -2785,11 +2785,11 @@ test('v9 comparator is painted synchronously on first paint', () => {
   assert.ok(computeBody.includes('compareExpenseRatioDrag'), 'sync scenario must compute the fee drag');
 });
 
-test('v20 sw.js keeps the cache strictly prefix-scoped to quantscout-offline-', () => {
+test('v21 sw.js keeps the cache strictly prefix-scoped to quantscout-offline-', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   assert.ok(sw.includes("const CACHE_PREFIX = 'quantscout-offline-';"), 'cache prefix must be quantscout-offline-');
   assert.ok(sw.includes('key.startsWith(CACHE_PREFIX)'), 'activate must delete only prefixed caches');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v20`"), 'cache name must be quantscout-offline-v20');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v21`"), 'cache name must be quantscout-offline-v21');
   assert.ok(sw.includes('ignoreSearch: true'), 'ignoreSearch must stay enabled');
   assert.ok(!/caches\.match\(/.test(sw), 'no origin-wide caches.match() calls');
 });
@@ -3082,9 +3082,9 @@ test('v10 print styles keep the withdrawal panel summary visible and hide the ra
   assert.ok(/\.withdrawal-panel \.chart-frame[\s\S]*?display:\s*none/.test(printBody), 'print must hide the withdrawal chart frame for one-page output');
 });
 
-test('v20 sw.js precaches src/withdrawal.js under the v20 cache name', () => {
+test('v21 sw.js precaches src/withdrawal.js under the v21 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v20`"), 'cache name must be quantscout-offline-v20');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v21`"), 'cache name must be quantscout-offline-v21');
   assert.ok(sw.includes("'src/withdrawal.js'"), 'sw.js must precache src/withdrawal.js');
 });
 
@@ -3506,9 +3506,9 @@ test('v11 print styles hide the entire regime-correlation panel for one-page out
   assert.ok(/\.regime-correlation-panel[\s\S]*?display:\s*none/.test(printBody), 'print must hide the entire regime-correlation panel');
 });
 
-test('v20 sw.js precaches src/regime-correlation.js under the v20 cache name', () => {
+test('v21 sw.js precaches src/regime-correlation.js under the v21 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v20`"), 'cache name must be quantscout-offline-v20');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v21`"), 'cache name must be quantscout-offline-v21');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v10`"), 'SW no longer references v10');
   assert.ok(sw.includes("'src/regime-correlation.js'"), 'sw.js must precache src/regime-correlation.js');
   // Existing guarantees still hold.
@@ -3950,9 +3950,9 @@ test('v12 print styles hide the entire drawdown panel for one-page output', () =
   assert.ok(/\.drawdown-panel[\s\S]*?display:\s*none/.test(printBody), 'print must hide the entire drawdown panel');
 });
 
-test('v20 sw.js precaches src/drawdown-recovery.js under the v20 cache name', () => {
+test('v21 sw.js precaches src/drawdown-recovery.js under the v21 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v20`"), 'cache name must be quantscout-offline-v20');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v21`"), 'cache name must be quantscout-offline-v21');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v12`"), 'SW no longer references v12');
   assert.ok(sw.includes("'src/drawdown-recovery.js'"), 'sw.js must precache src/drawdown-recovery.js');
   // Existing guarantees still hold.
@@ -4322,9 +4322,9 @@ test('v13 print styles hide the entire rolling-windows panel for one-page output
   assert.ok(/\.rolling-windows-panel[\s\S]*?display:\s*none/.test(printBody), 'print must hide the entire rolling-windows panel');
 });
 
-test('v20 sw.js precaches src/rolling-windows.js under the v20 cache name', () => {
+test('v21 sw.js precaches src/rolling-windows.js under the v21 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v20`"), 'cache name must be quantscout-offline-v20');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v21`"), 'cache name must be quantscout-offline-v21');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v12`"), 'SW no longer references v12');
   assert.ok(sw.includes("'src/rolling-windows.js'"), 'sw.js must precache src/rolling-windows.js');
   // Existing guarantees still hold.
@@ -4622,7 +4622,7 @@ test('v16 touch targets are at least 44px and print hides the entire cohort pane
   assert.ok(/\.cohort-panel[\s\S]*?display:\s*none/.test(print), 'print must hide the entire cohort panel for one-page output');
 });
 
-test('v20 sw.js precaches src/sequence-cohorts.js and every other src module', () => {
+test('v21 sw.js precaches src/sequence-cohorts.js and every other src module', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   for (const name of readdirSync(fileURLToPath(new URL('../src/', import.meta.url)))) {
     assert.ok(sw.includes(`'src/${name}'`), `sw.js must precache src/${name}`);
@@ -4645,7 +4645,7 @@ test('v16 README states the pinned cohort results and the AI disclosure', () => 
   assert.ok(devpost.includes(disclosure));
 });
 
-// --- v20: One-page print CSS and SW cache v20 ---
+// --- v21: One-page print CSS and SW cache v21 ---
 
 test('v18 @page rule sets print margins for Letter and A4', () => {
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
@@ -4687,27 +4687,27 @@ test('v18 print forces white background and black ink in both light and dark the
   assert.ok(/\.withdrawal-panel[\s\S]*?background:\s*white\s*!important/.test(printBody), 'withdrawal panel must force white background');
 });
 
-test('v20 sw.js cache name is quantscout-offline-v20 and no stale version remains', () => {
+test('v21 sw.js cache name is quantscout-offline-v21 and no stale version remains', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v20`"), 'SW cache name must be quantscout-offline-v20');
-  for (const stale of ['v10', 'v11', 'v12', 'v13', 'v14', 'v15', 'v16', 'v17', 'v18', 'v19']) {
+  assert.ok(sw.includes("`${CACHE_PREFIX}v21`"), 'SW cache name must be quantscout-offline-v21');
+  for (const stale of ['v10', 'v11', 'v12', 'v13', 'v14', 'v15', 'v16', 'v17', 'v18', 'v19', 'v20']) {
     const needle = "`${CACHE_PREFIX}" + stale + "`";
     assert.ok(!sw.includes(needle), `SW must not reference ${stale}`);
   }
 });
 
-test('v20 README and DEVPOST pack reference quantscout-offline-v20 with no stale v19 cache name', () => {
+test('v21 README and DEVPOST pack reference quantscout-offline-v21 with no stale v20 cache name', () => {
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
   const devpost = readFileSync(new URL('../DEVPOST_SUBMISSION_PACK.md', import.meta.url), 'utf8');
-  assert.ok(readme.includes('quantscout-offline-v20'), 'README must mention quantscout-offline-v20');
-  assert.ok(devpost.includes('quantscout-offline-v20'), 'DEVPOST must mention quantscout-offline-v20');
-  assert.ok(!readme.includes('quantscout-offline-v19'), 'README must not mention stale quantscout-offline-v19');
-  assert.ok(!devpost.includes('quantscout-offline-v19'), 'DEVPOST must not mention stale quantscout-offline-v19');
+  assert.ok(readme.includes('quantscout-offline-v21'), 'README must mention quantscout-offline-v21');
+  assert.ok(devpost.includes('quantscout-offline-v21'), 'DEVPOST must mention quantscout-offline-v21');
+  assert.ok(!readme.includes('quantscout-offline-v20'), 'README must not mention stale quantscout-offline-v20');
+  assert.ok(!devpost.includes('quantscout-offline-v20'), 'DEVPOST must not mention stale quantscout-offline-v20');
 });
 
-// --- v20: Stranger-judge surgical polish ---
+// --- v21: Stranger-judge surgical polish ---
 
-test('v20 index.html uses &amp; entity instead of raw ampersand in text content', () => {
+test('v21 index.html uses &amp; entity instead of raw ampersand in text content', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   // No raw & followed by a space in text nodes (must be &amp;)
   const rawAmpersand = />([^<]* & [^<]*)</g;
@@ -4718,7 +4718,7 @@ test('v20 index.html uses &amp; entity instead of raw ampersand in text content'
   assert.ok(html.includes('Student &amp; starter presets'), 'preset heading must use &amp;');
 });
 
-test('v20 copy-link fallback uses warning color class and clear instruction text', () => {
+test('v21 copy-link fallback uses warning color class and clear instruction text', () => {
   const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   // app.js must add the fallback class and show a clear instruction
@@ -4730,4 +4730,180 @@ test('v20 copy-link fallback uses warning color class and clear instruction text
     /\.copy-link-status\.copy-link-fallback\s*\{[^}]*color:\s*var\(--warning\)/.test(css),
     'styles.css must style .copy-link-fallback with var(--warning)',
   );
+});
+
+// --- v21: Export-click race fix (pending export queue) ---
+
+test('v21 export click handlers queue via requestExport instead of silently returning on null latestReport', () => {
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+
+  // State carries a pendingExport slot and a lastInputSignature slot.
+  assert.ok(app.includes('pendingExport: null,'), 'state must declare pendingExport: null');
+  assert.ok(app.includes('lastInputSignature: null,'), 'state must declare lastInputSignature: null');
+
+  // requestExport helper exists and queues when a render is pending or latestReport is null.
+  const requestExportMatch = app.match(/function requestExport\(action\) \{([\s\S]*?)\n\}/);
+  assert.ok(requestExportMatch, 'requestExport function must exist');
+  const body = requestExportMatch[1];
+  assert.ok(body.includes('state.pendingExport = action'), 'requestExport must record the pending action');
+  assert.ok(body.includes('state.renderTimer') && body.includes('state.renderController'), 'requestExport must detect a pending render');
+  assert.ok(body.includes('!state.latestReport'), 'requestExport must detect a null latestReport');
+  assert.ok(body.includes('scheduleRender(true)'), 'requestExport must schedule a render when none is pending');
+
+  // No export click handler may silently return on null latestReport.
+  for (const id of ['exportJson', 'exportMarkdown', 'exportCsv']) {
+    const block = app.match(new RegExp(`elements\\.${id}\\.addEventListener\\('click', \\(\\) => \\{([\\s\\S]*?)\\n  \\}\\);`));
+    assert.ok(block, `${id} click handler must exist`);
+    assert.ok(!block[1].includes('if (!state.latestReport) return;'), `${id} must not silently return on null latestReport`);
+    assert.ok(block[1].includes('requestExport('), `${id} must route through requestExport`);
+  }
+
+  // The panel-level CSV exports must also route through requestExport.
+  for (const id of ['exportRegimeCorrelationCsv', 'exportDrawdownCsv', 'exportRollingWindowsCsv', 'exportCohortCsv']) {
+    const block = app.match(new RegExp(`elements\\.${id}\\.addEventListener\\('click', ([\\s\\S]*?)\\);`));
+    assert.ok(block, `${id} click handler must exist`);
+    assert.ok(block[1].includes('requestExport('), `${id} must route through requestExport`);
+  }
+});
+
+test('v21 render flushes the pending export queue after the fresh report is built', () => {
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+
+  // render() clears the fired timer so requestExport sees an accurate pending state.
+  const renderMatch = app.match(/function render\(\) \{([\s\S]*?)\n\}/);
+  assert.ok(renderMatch, 'render function must exist');
+  const renderBody = renderMatch[1];
+  assert.ok(renderBody.includes('state.renderTimer = null'), 'render must clear the fired timer');
+
+  // render() records the input signature after painting the sync scenario.
+  assert.ok(renderBody.includes('state.lastInputSignature = currentInputSignature()'), 'render must record the input signature');
+
+  // The async then-block flushes pendingExport after setting latestReport, clearing it first.
+  const reportIndex = app.indexOf('state.latestReport = buildReport(scenario);');
+  assert.ok(reportIndex !== -1, 'render must build the report');
+  const afterReport = app.slice(reportIndex);
+  const flushIndex = afterReport.indexOf('state.pendingExport');
+  assert.ok(flushIndex !== -1, 'render must flush pendingExport after building the report');
+  const flushBody = afterReport.slice(flushIndex, flushIndex + 200);
+  assert.ok(flushBody.includes('state.pendingExport = null'), 'pending export must be cleared before invoking');
+  assert.ok(/if \(pending\) pending\(\);/.test(flushBody), 'pending export must be invoked exactly once');
+});
+
+test('v21 change handler skips a redundant recalculation when the input signature is unchanged', () => {
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+
+  const changeMatch = app.match(/input\.addEventListener\('change', \(\) => \{([\s\S]*?)\n    \}\);/);
+  assert.ok(changeMatch, 'change handler must exist');
+  const changeBody = changeMatch[1];
+  assert.ok(changeBody.includes('currentInputSignature()'), 'change handler must compute the current signature');
+  assert.ok(changeBody.includes('state.lastInputSignature'), 'change handler must compare against the last rendered signature');
+  assert.ok(changeBody.includes('return'), 'change handler must be able to skip the render');
+
+  // currentInputSignature must exist and capture inputs, allocation, and withdrawal rate.
+  const sigMatch = app.match(/function currentInputSignature\(\) \{([\s\S]*?)\n\}/);
+  assert.ok(sigMatch, 'currentInputSignature function must exist');
+  assert.ok(sigMatch[1].includes('readInputs()'), 'signature must include readInputs()');
+  assert.ok(sigMatch[1].includes('state.allocation'), 'signature must include allocation');
+  assert.ok(sigMatch[1].includes('state.withdrawalRate'), 'signature must include withdrawalRate');
+});
+
+test('v21 requestExport behavioral simulation: click during pending render waits for fresh report with updated inputs', () => {
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+
+  // Extract the requestExport function body and eval it against a mock state.
+  const match = app.match(/function requestExport\(action\) \{([\s\S]*?)\n\}/);
+  assert.ok(match, 'requestExport must exist');
+
+  const state = {
+    renderTimer: null,
+    renderController: null,
+    latestReport: null,
+    pendingExport: null,
+  };
+  let renderScheduled = false;
+  const scheduleRender = () => {
+    renderScheduled = true;
+    state.renderTimer = 1;
+  };
+
+  const factory = new Function(
+    'state',
+    'scheduleRender',
+    `return function requestExport(action) {${match[1]}\n};`,
+  );
+  const requestExport = factory(state, scheduleRender);
+
+  // Scenario 1: latestReport is null and no render is pending.
+  // The click must queue the action and schedule a render.
+  let executed = false;
+  requestExport(() => {
+    executed = true;
+  });
+  assert.equal(executed, false, 'export must not execute while latestReport is null');
+  assert.ok(state.pendingExport !== null, 'export action must be queued');
+  assert.ok(renderScheduled, 'a render must be scheduled when none is pending');
+
+  // Simulate render() completing with fresh inputs 20000, 300, 15.
+  state.renderTimer = null;
+  state.latestReport = {
+    inputs: { initialWealth: 20000, monthlyContribution: 300, horizonYears: 15 },
+  };
+  const pending = state.pendingExport;
+  state.pendingExport = null;
+  if (pending) pending();
+  assert.equal(executed, true, 'queued export must execute after the fresh report exists');
+  assert.equal(state.pendingExport, null, 'queue must be cleared after flushing');
+
+  // Scenario 2: a render timer is pending and latestReport exists (stale).
+  // The click must queue, not execute against stale data.
+  state.renderTimer = 1;
+  state.latestReport = { inputs: { initialWealth: 10000 } };
+  state.pendingExport = null;
+  renderScheduled = false;
+  let executed2 = false;
+  requestExport(() => {
+    executed2 = true;
+  });
+  assert.equal(executed2, false, 'export must not execute while a render timer is pending');
+  assert.ok(state.pendingExport !== null, 'export must be queued during a pending render');
+  assert.equal(renderScheduled, false, 'must not schedule a duplicate render when one is already pending');
+
+  // Scenario 3: a render controller is active (async phase running).
+  state.renderTimer = null;
+  state.renderController = { abort: () => {} };
+  state.pendingExport = null;
+  let executed3 = false;
+  requestExport(() => {
+    executed3 = true;
+  });
+  assert.equal(executed3, false, 'export must not execute while async render is running');
+  assert.ok(state.pendingExport !== null, 'export must be queued during async render');
+
+  // Scenario 4: no render pending and latestReport is fresh.
+  // The click must execute immediately.
+  state.renderTimer = null;
+  state.renderController = null;
+  state.latestReport = { inputs: { initialWealth: 20000, monthlyContribution: 300, horizonYears: 15 } };
+  state.pendingExport = null;
+  let executed4 = false;
+  requestExport(() => {
+    executed4 = true;
+  });
+  assert.equal(executed4, true, 'export must execute immediately when data is fresh and no render is pending');
+  assert.equal(state.pendingExport, null, 'no export should remain queued after immediate execution');
+
+  // Scenario 5: latest click wins when multiple exports are queued.
+  state.renderTimer = 1;
+  state.latestReport = null;
+  state.pendingExport = null;
+  const order = [];
+  requestExport(() => order.push('first'));
+  requestExport(() => order.push('second'));
+  assert.ok(state.pendingExport !== null, 'an export must be queued');
+  const lastPending = state.pendingExport;
+  state.pendingExport = null;
+  state.renderTimer = null;
+  state.latestReport = { fresh: true };
+  if (lastPending) lastPending();
+  assert.deepEqual(order, ['second'], 'latest click must win when multiple exports are queued');
 });
