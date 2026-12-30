@@ -239,7 +239,7 @@ The fee card replays the same random shocks at 0.03% and 1.20% fees and reports 
 
 ## AI disclosure
 
-AI coding tools wrote most of the code and tests under solo human direction. They also helped write the text. The app itself calls no AI service. Its only learned model is the ridge regression described above.
+AI coding tools wrote most of the code and tests. They also helped write the text. The app itself calls no AI service. Its only learned model is the ridge regression described above.
 
 ## License
 
