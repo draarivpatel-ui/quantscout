@@ -694,17 +694,20 @@ function copyPortfolioLink() {
   const fullHash = scenarioHash ? `${hash}&${scenarioHash}` : hash;
   const url = `${window.location.origin}${window.location.pathname}${window.location.search}${fullHash}`;
   const done = () => {
+    elements.copyLinkStatus.classList.remove('copy-link-fallback');
     elements.copyLinkStatus.textContent = 'Copied';
     window.setTimeout(() => {
       elements.copyLinkStatus.textContent = '';
     }, 2000);
   };
+  const fallback = () => {
+    elements.copyLinkStatus.classList.add('copy-link-fallback');
+    elements.copyLinkStatus.textContent = `Copy failed. Select this URL: ${url}`;
+  };
   if (navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(url).then(done, () => {
-      elements.copyLinkStatus.textContent = url;
-    });
+    navigator.clipboard.writeText(url).then(done, fallback);
   } else {
-    elements.copyLinkStatus.textContent = url;
+    fallback();
   }
 }
 
