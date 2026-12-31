@@ -1,5 +1,13 @@
 # QuantScout
 
+Save $250 a month for 20 years. How much could it become, and how much would a higher fund fee take away?
+
+If you save $250 a month for 20 years, how much could you have?
+
+Try it. Open https://aariv.xyz/quantscout/. It starts with $10,000 and adds $250 every month. The middle result out of 1,000 simulated futures is $93,295 in today's money. Now change Fund fee assumption from 0.03% to 1.20%. The middle result falls to $80,940.
+
+Some futures end far lower and some far higher, and the page shows those too. The yearly growth numbers are teaching assumptions picked by hand. Nobody can promise them, and this is not financial advice.
+
 **QuantScout** is a complete, zero-dependency, offline-first educational web app for exploring portfolio construction, risk, fees, and inflation-adjusted investment outcomes. It combines exact Modern Portfolio Theory calculations, a long-only efficient-frontier solver, deterministic Monte Carlo simulation, and an explainable rule-based decision assistant in a responsive dark/light dashboard.
 
 **Live demo:** https://aariv.xyz/quantscout/
