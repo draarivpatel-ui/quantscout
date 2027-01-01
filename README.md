@@ -11,7 +11,7 @@ Some futures end far lower and some far higher, and the page shows those too. Th
 **QuantScout** is a complete, zero-dependency, offline-first educational web app for exploring portfolio construction, risk, fees, and inflation-adjusted investment outcomes. It combines exact Modern Portfolio Theory calculations, a long-only efficient-frontier solver, deterministic Monte Carlo simulation, and an explainable rule-based decision assistant in a responsive dark/light dashboard.
 
 **Live demo:** https://aariv.xyz/quantscout/
-**Demo video:** https://youtu.be/UcCTEfMsnTs
+**Demo video:** https://youtu.be/rglDf7RyLx8
 
 > **Educational use only.** Forward return, risk and correlation assumptions are illustrative. Historical returns are cited below, except for two series labeled illustrative. QuantScout is not live market data, a prediction, a recommendation, or financial advice.
 
