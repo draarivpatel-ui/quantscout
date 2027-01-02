@@ -1136,7 +1136,8 @@ function renderBacktest(backtest) {
   const table = htmlElement('table', 'backtest-table');
   const thead = document.createElement('thead');
   const headerRow = document.createElement('tr');
-  for (const label of ['Portfolio', 'Yearly return', 'Net return', 'Volatility', 'Sharpe', 'Net Sharpe', 'Max drawdown', 'Worst year', 'Avg turnover', '$1 grew to']) {
+  const columnLabels = ['Portfolio', '$1 grew to', 'Yearly return', 'Net return', 'Volatility', 'Sharpe', 'Net Sharpe', 'Max drawdown', 'Worst year', 'Avg turnover'];
+  for (const label of columnLabels) {
     const th = document.createElement('th');
     th.scope = 'col';
     th.textContent = label;
@@ -1152,18 +1153,22 @@ function renderBacktest(backtest) {
     const keySpan = htmlElement('span', `backtest-key ${key}`);
     keySpan.setAttribute('aria-hidden', 'true');
     th.append(keySpan, document.createTextNode(name));
-    tr.append(
-      th,
-      htmlElement('td', null, formatPercent(metrics.compoundReturn, 2)),
-      htmlElement('td', null, formatPercent(metrics.netCompoundReturn, 2)),
-      htmlElement('td', null, formatPercent(metrics.volatility, 1)),
-      htmlElement('td', null, formatRatio(metrics.sharpe)),
-      htmlElement('td', null, formatRatio(metrics.netSharpe)),
-      htmlElement('td', null, formatPercent(metrics.maxDrawdown, 1)),
-      htmlElement('td', null, formatPercent(metrics.worstYear, 1)),
-      htmlElement('td', null, formatPercent(metrics.turnover, 1)),
-      htmlElement('td', null, formatPreciseCurrency(metrics.growthOfOneDollar)),
-    );
+    const cells = [
+      formatPreciseCurrency(metrics.growthOfOneDollar),
+      formatPercent(metrics.compoundReturn, 2),
+      formatPercent(metrics.netCompoundReturn, 2),
+      formatPercent(metrics.volatility, 1),
+      formatRatio(metrics.sharpe),
+      formatRatio(metrics.netSharpe),
+      formatPercent(metrics.maxDrawdown, 1),
+      formatPercent(metrics.worstYear, 1),
+      formatPercent(metrics.turnover, 1),
+    ].map((value, index) => {
+      const td = htmlElement('td', index === 0 ? 'backtest-lead-metric' : null, value);
+      td.dataset.label = columnLabels[index + 1];
+      return td;
+    });
+    tr.append(th, ...cells);
     tbody.append(tr);
   }
   table.append(thead, tbody);

@@ -1491,7 +1491,7 @@ test('WCAG 1.4.11 border contrast, live status role, and v21 navigation-only SW 
     }
   }
   assert.ok(/id="calculationStatus"[^>]*role="status"[^>]*aria-live="polite"/.test(html), 'status pill must expose polite status role');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v22`"), 'SW cache version bumped to v22');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v23`"), 'SW cache version bumped to v22');
   assert.ok(sw.includes("event.request.mode === 'navigate'"), 'SW fallback restricted to navigations');
   assert.ok(sw.includes('ignoreSearch: true'), 'SW cache.match uses ignoreSearch for query-string navigations');
 });
@@ -1915,7 +1915,7 @@ test('sw.js v22: cache name, waitUntil wrapping, scoped reads, synchronous cache
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
 
   // Cache name is v22.
-  assert.ok(sw.includes("`${CACHE_PREFIX}v22`"), 'SW cache name is quantscout-offline-v22');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v23`"), 'SW cache name is quantscout-offline-v23');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v9`"), 'SW no longer references v9');
 
   // skipWaiting is inside install waitUntil chain.
@@ -2789,7 +2789,7 @@ test('v22 sw.js keeps the cache strictly prefix-scoped to quantscout-offline-', 
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   assert.ok(sw.includes("const CACHE_PREFIX = 'quantscout-offline-';"), 'cache prefix must be quantscout-offline-');
   assert.ok(sw.includes('key.startsWith(CACHE_PREFIX)'), 'activate must delete only prefixed caches');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v22`"), 'cache name must be quantscout-offline-v22');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v23`"), 'cache name must be quantscout-offline-v23');
   assert.ok(sw.includes('ignoreSearch: true'), 'ignoreSearch must stay enabled');
   assert.ok(!/caches\.match\(/.test(sw), 'no origin-wide caches.match() calls');
 });
@@ -3084,7 +3084,7 @@ test('v10 print styles keep the withdrawal panel summary visible and hide the ra
 
 test('v22 sw.js precaches src/withdrawal.js under the v22 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v22`"), 'cache name must be quantscout-offline-v22');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v23`"), 'cache name must be quantscout-offline-v23');
   assert.ok(sw.includes("'src/withdrawal.js'"), 'sw.js must precache src/withdrawal.js');
 });
 
@@ -3508,7 +3508,7 @@ test('v11 print styles hide the entire regime-correlation panel for one-page out
 
 test('v22 sw.js precaches src/regime-correlation.js under the v22 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v22`"), 'cache name must be quantscout-offline-v22');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v23`"), 'cache name must be quantscout-offline-v23');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v10`"), 'SW no longer references v10');
   assert.ok(sw.includes("'src/regime-correlation.js'"), 'sw.js must precache src/regime-correlation.js');
   // Existing guarantees still hold.
@@ -3952,7 +3952,7 @@ test('v12 print styles hide the entire drawdown panel for one-page output', () =
 
 test('v22 sw.js precaches src/drawdown-recovery.js under the v22 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v22`"), 'cache name must be quantscout-offline-v22');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v23`"), 'cache name must be quantscout-offline-v23');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v12`"), 'SW no longer references v12');
   assert.ok(sw.includes("'src/drawdown-recovery.js'"), 'sw.js must precache src/drawdown-recovery.js');
   // Existing guarantees still hold.
@@ -4324,7 +4324,7 @@ test('v13 print styles hide the entire rolling-windows panel for one-page output
 
 test('v22 sw.js precaches src/rolling-windows.js under the v22 cache name', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v22`"), 'cache name must be quantscout-offline-v22');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v23`"), 'cache name must be quantscout-offline-v23');
   assert.ok(!sw.includes("`${CACHE_PREFIX}v12`"), 'SW no longer references v12');
   assert.ok(sw.includes("'src/rolling-windows.js'"), 'sw.js must precache src/rolling-windows.js');
   // Existing guarantees still hold.
@@ -4650,7 +4650,7 @@ test('v22 index.html footer AI disclosure and sw.js cache name are exact', () =>
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   assert.ok(html.includes('<p>AI coding tools wrote most of the code and tests.</p>'), 'index.html footer must contain the exact AI disclosure line');
   assert.ok(!html.includes('AI coding tools helped write'), 'index.html must not contain the old footer disclosure string');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v22`"), 'sw.js cache name must be quantscout-offline-v22');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v23`"), 'sw.js cache name must be quantscout-offline-v23');
 });
 
 // --- v22: One-page print CSS and SW cache v22 ---
@@ -4695,20 +4695,20 @@ test('v18 print forces white background and black ink in both light and dark the
   assert.ok(/\.withdrawal-panel[\s\S]*?background:\s*white\s*!important/.test(printBody), 'withdrawal panel must force white background');
 });
 
-test('v22 sw.js cache name is quantscout-offline-v22 and no stale version remains', () => {
+test('v22 sw.js cache name is quantscout-offline-v23 and no stale version remains', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("`${CACHE_PREFIX}v22`"), 'SW cache name must be quantscout-offline-v22');
+  assert.ok(sw.includes("`${CACHE_PREFIX}v23`"), 'SW cache name must be quantscout-offline-v23');
   for (const stale of ['v10', 'v11', 'v12', 'v13', 'v14', 'v15', 'v16', 'v17', 'v18', 'v19', 'v20', 'v21']) {
     const needle = "`${CACHE_PREFIX}" + stale + "`";
     assert.ok(!sw.includes(needle), `SW must not reference ${stale}`);
   }
 });
 
-test('v22 README and DEVPOST pack reference quantscout-offline-v22 with no stale v21 cache name', () => {
+test('v22 README and DEVPOST pack reference quantscout-offline-v23 with no stale v21 cache name', () => {
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
   const devpost = readFileSync(new URL('../DEVPOST_SUBMISSION_PACK.md', import.meta.url), 'utf8');
-  assert.ok(readme.includes('quantscout-offline-v22'), 'README must mention quantscout-offline-v22');
-  assert.ok(devpost.includes('quantscout-offline-v22'), 'DEVPOST must mention quantscout-offline-v22');
+  assert.ok(readme.includes('quantscout-offline-v23'), 'README must mention quantscout-offline-v23');
+  assert.ok(devpost.includes('quantscout-offline-v23'), 'DEVPOST must mention quantscout-offline-v23');
   assert.ok(!readme.includes('quantscout-offline-v21'), 'README must not mention stale quantscout-offline-v21');
   assert.ok(!devpost.includes('quantscout-offline-v21'), 'DEVPOST must not mention stale quantscout-offline-v21');
 });

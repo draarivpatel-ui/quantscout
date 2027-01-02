@@ -86,7 +86,7 @@ QuantScout is a fully offline static web app that runs every calculation locally
 - Fully deterministic engine using seeded pseudo-random number generation (mulberry32, Box-Muller, Cholesky correlation).
 - Hand-built interactive SVG charts (efficient frontier, Monte Carlo fan, backtest growth, withdrawal cohort fan, regime correlation heatmaps, underwater drawdown curve, rolling window CAGR strip plot, retirement cohort balance paths).
 - Light and dark theme with responsive layout at 390px and 1280px, WCAG AA text contrast and 1.4.11 border contrast verified.
-- Service worker enables full offline functionality after first visit (quantscout-offline-v22 cache, strictly prefix-scoped cache reads and deletes via caches.open, ignoreSearch query-string handling, waitUntil-guarded cache writes and skipWaiting/clients.claim lifecycle calls, navigation-only offline fallback).
+- Service worker enables full offline functionality after first visit (quantscout-offline-v23 cache, strictly prefix-scoped cache reads and deletes via caches.open, ignoreSearch query-string handling, waitUntil-guarded cache writes and skipWaiting/clients.claim lifecycle calls, navigation-only offline fallback).
 - 364 unit tests, all passing.
 - Automated check script validates syntax, zero em/en dashes, zero absolute home paths, zero external URLs, and DOM ID parity.
 
@@ -98,7 +98,7 @@ QuantScout is a fully offline static web app that runs every calculation locally
 - Zero external runtime URLs confirmed by automated scan.
 - Zero em dashes, zero en dashes, zero absolute home paths in tracked files.
 - 0-byte .nojekyll file present for GitHub Pages compatibility.
-- The app was tested at 390x844, 1280x800 and 320x700 in light and dark modes with the retirement comparator open. No horizontal overflow or console errors appeared. The browser upgraded to quantscout-offline-v22 and reloaded a shared scenario offline.
+- The app was tested at 390x844, 1280x800 and 320x700 in light and dark modes with the retirement comparator open. No horizontal overflow or console errors appeared. The browser upgraded to quantscout-offline-v23 and reloaded a shared scenario offline.
 - Contrast: an automated in-browser WCAG AA scan found 0 color-contrast violations in every configuration, and unit tests pin control border contrast at 3.0:1 or higher in both themes.
 
 ### Verified Default-Portfolio Risk Numbers
